@@ -2297,8 +2297,13 @@
         const sponsorEl = document.getElementById('user-sponsor');
         if (sponsorEl) sponsorEl.innerText = u.sponsor || 'None';
 
-        const targetPlan = u.activePlanTier || 'NONE';
-        const targetDeposit = parseFloat(u.userDepositAmount) || 0.00;
+        const targetDeposit = parseFloat(u.userDepositAmount ?? u.deposit) || 0.00;
+        const targetPlan = u.activePlanTier || (
+            targetDeposit >= 25.10 ? 'GALAXY' :
+            targetDeposit >= 10.10 ? 'PREMIUM' :
+            targetDeposit >= 2.10 ? 'ADVANCE' :
+            targetDeposit >= 0.10 ? 'STARTER' : 'NONE'
+        );
         activeDirectsCount = parseInt(u.activeDirectsCount) || 0;
         totalSelfFarmingClaimed = parseFloat(u.totalSelfFarmingClaimed ?? u.selfFarmingBonus) || 0;
         directReferralBonus = parseFloat(u.directReferralBonus ?? u.direct_referral_bonus) || 0;
@@ -2307,7 +2312,7 @@
         rankRoyaltyBonus = parseFloat(u.rankRoyaltyBonus ?? u.rank_royalty_bonus) || 0;
         userStrongestDone = parseFloat(u.userStrongestDone ?? u.strongestDone) || 0;
         userOtherDone = parseFloat(u.userOtherDone ?? u.otherDone) || 0;
-        highestAchievedRank = u.highestAchievedRank || 'NO RANK';
+        highestAchievedRank = u.highestAchievedRank || u.rank || 'NO RANK';
 
         const bonusesTotal = Math.max(0, totalSelfFarmingClaimed + directReferralBonus + teamReferralBonus + teamOverrideBonus + rankRoyaltyBonus);
         totalEarnedAmount = Math.max(bonusesTotal, parseFloat(u.totalEarnedAmount) || 0);
