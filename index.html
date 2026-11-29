@@ -1514,9 +1514,13 @@
 
     async function fetchTeamMembersFromDB(telegramId, username) {
         try {
-            const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user || {};
-            const finalId = telegramId || (tgUser.id ? String(tgUser.id) : '');
-            const finalUser = username || (tgUser.username ? String(tgUser.username).replace(/^@+/, '').trim() : '');
+            const tgUser = isAdminReadOnlyView ? {} : (window.Telegram?.WebApp?.initDataUnsafe?.user || {});
+            const finalId = isAdminReadOnlyView
+                ? String(adminViewedUserId || telegramId || '').trim()
+                : (telegramId || (tgUser.id ? String(tgUser.id) : ''));
+            const finalUser = isAdminReadOnlyView
+                ? ''
+                : (username || (tgUser.username ? String(tgUser.username).replace(/^@+/, '').trim() : ''));
             if (!finalId && !finalUser) return;
 
             const response = await fetch('https://sol-mining-farm-bot-jrni.onrender.com/api/user/team', {
@@ -2606,12 +2610,12 @@
         let directVol = 0;
         let directMembersCount = (levelMembersData[1] && levelMembersData[1].length > 0)
             ? levelMembersData[1].length
-            : activeDirectsCount;
+            : (isAdminReadOnlyView ? 0 : activeDirectsCount);
 
         for (let lvl = 1; lvl <= 25; lvl++) {
             let members = levelMembersData[lvl] || [];
             
-            if (lvl === 1 && members.length === 0 && activeDirectsCount > 0) {
+            if (!isAdminReadOnlyView && lvl === 1 && members.length === 0 && activeDirectsCount > 0) {
                 members = Array(activeDirectsCount).fill({ deposit: "0.10 SOL" });
             }
 
