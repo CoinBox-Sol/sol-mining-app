@@ -71,6 +71,18 @@
             </span>
         </div>
     </header>
+    
+    <!-- Admin Read-Only Inspect Banner -->
+    <div id="admin-readonly-banner" class="hidden sticky top-[61px] z-40 bg-amber-950/95 border-b border-amber-500/50 px-4 py-2 text-xs font-mono">
+        <div class="max-w-md mx-auto flex justify-between items-center space-x-2">
+            <span class="text-amber-300 font-bold truncate">
+                👁️ Admin Read-Only View: <strong id="admin-viewing-user" class="text-white">-</strong>
+            </span>
+            <button onclick="exitAdminReadOnlyView()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[10px] px-2.5 py-1 rounded-lg shrink-0 cursor-pointer">
+                Exit View
+            </button>
+        </div>
+    </div>
 
     <!-- Main Container -->
     <main class="max-w-md mx-auto p-4 space-y-4">
@@ -1311,6 +1323,7 @@
     }
 
     async function claimMinedRewards() {
+        if (isAdminReadOnlyView) return;
         if (minedSolBalance <= 0) {
             alert('No mined rewards available to claim yet! Please wait a few seconds while the bot mines SOL.');
             return;
@@ -1416,6 +1429,7 @@
     }
 
     function saveUserProfile() {
+        if (isAdminReadOnlyView) return;
         const name = document.getElementById('profile-name').value;
         const mobile = document.getElementById('profile-mobile').value;
         const email = document.getElementById('profile-email').value;
@@ -1583,6 +1597,7 @@
     }
 
     async function submitWithdrawal() {
+        if (isAdminReadOnlyView) return;
         const amt = parseFloat(document.getElementById('withdraw-amount').value);
         const addr = document.getElementById('withdraw-address').value.trim();
         const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user;
@@ -1726,6 +1741,7 @@
     }
 
     async function verifyAndAutoUpdateDeposit() {
+        if (isAdminReadOnlyView) return;
         const txInput = document.getElementById('tx-hash-input');
         const submitBtn = document.querySelector('#depositModal button[onclick="verifyAndAutoUpdateDeposit()"]');
         const txHash = txInput ? txInput.value.trim() : '';
@@ -1925,19 +1941,25 @@
                     if (data.success && data.users && data.users.length > 0) {
                         const usersHtml = data.users.map(u => {
                             const cleanUser = u.username ? String(u.username).replace(/^@+/, '').trim() : '';
-                            const displayName = cleanUser ? `@${cleanUser}` : (u.firstName || '');
+                            const displayName = cleanUser ? `@${cleanUser}` : (u.firstName || 'User');
                             const copyHandle = cleanUser ? `@${cleanUser}` : (u.telegramId || '');
                             const tgId = u.telegramId || '';
                             const dep = parseFloat(u.userDepositAmount || 0).toFixed(2);
+                            const safeName = encodeURIComponent(displayName);
                             return `
-                                <div onclick="copyAdminValue('${tgId}', 'User ID')" class="bg-slate-900 hover:bg-slate-800/90 active:scale-[0.99] p-2.5 rounded-xl border border-slate-800 hover:border-amber-500/40 flex justify-between items-center text-xs cursor-pointer transition select-none">
-                                    <div>
-                                        <span onclick="event.stopPropagation(); copyAdminValue('${copyHandle}', 'Username')" class="text-white hover:text-amber-300 font-bold block underline decoration-dotted underline-offset-2">${displayName}</span>
-                                        <span class="text-[10px] text-gray-400">ID: ${tgId} | Plan: ${u.activePlanTier || 'NONE'}</span>
+                                <div onclick="copyAdminValue('${tgId}', 'User ID')" class="bg-slate-900 hover:bg-slate-800/90 active:scale-[0.99] p-2.5 rounded-xl border border-slate-800 hover:border-amber-500/40 flex justify-between items-center gap-2 text-xs cursor-pointer transition select-none">
+                                    <div class="min-w-0">
+                                        <span onclick="event.stopPropagation(); copyAdminValue('${copyHandle}', 'Username')" class="text-white hover:text-amber-300 font-bold block truncate underline decoration-dotted underline-offset-2">${displayName}</span>
+                                        <span class="text-[10px] text-gray-400 block">ID: ${tgId} | Plan: ${u.activePlanTier || 'NONE'}</span>
                                     </div>
-                                    <div class="text-right">
-                                        <span class="text-solGreen font-mono font-bold block">${dep} SOL</span>
-                                        <span class="text-[9px] text-amber-400/80">Tap to copy ID</span>
+                                    <div class="flex items-center space-x-2 shrink-0">
+                                        <div class="text-right">
+                                            <span class="text-solGreen font-mono font-bold block">${dep} SOL</span>
+                                            <span class="text-[9px] text-amber-400/80">Tap to copy ID</span>
+                                        </div>
+                                        <button type="button" onclick="event.stopPropagation(); viewUserAsAdminReadOnly('${tgId}', decodeURIComponent('${safeName}'))" class="bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 px-2.5 py-1.5 rounded-lg font-bold text-[10px] cursor-pointer transition">
+                                            View
+                                        </button>
                                     </div>
                                 </div>
                             `;
@@ -2226,6 +2248,146 @@
             console.error('Admin Set Fields Error:', err);
             alert('❌ Server connection error while updating fields.');
         }
+    }
+    
+    let isAdminReadOnlyView = false;
+    let adminViewedUserId = null;
+
+    function setReadOnlyControlsDisabled(disabled) {
+        const actionSelectors = [
+            '#claim-mined-btn',
+            'button[onclick="openModal(\'depositModal\')"]',
+            'button[onclick="openModal(\'withdrawModal\')"]',
+            'button[onclick^="openPlanDeposit("]',
+            'button[onclick="saveUserProfile()"]',
+            'button[onclick="verifyAndAutoUpdateDeposit()"]',
+            'button[onclick="submitWithdrawal()"]'
+        ];
+
+        document.querySelectorAll(actionSelectors.join(',')).forEach(el => {
+            el.disabled = disabled;
+            el.classList.toggle('opacity-40', disabled);
+            el.classList.toggle('pointer-events-none', disabled);
+            el.classList.toggle('cursor-not-allowed', disabled);
+        });
+    }
+
+    function applyTargetUserToDashboard(u, fallbackId = '', fallbackName = '') {
+        const displayName = u.profileName || (u.username ? `@${String(u.username).replace(/^@+/, '')}` : (u.firstName || fallbackName || `User_${fallbackId}`));
+        const usernameEl = document.getElementById('username');
+        if (usernameEl) usernameEl.innerText = displayName;
+
+        const profileNameInput = document.getElementById('profile-name');
+        if (profileNameInput) profileNameInput.value = displayName;
+
+        const mobileInput = document.getElementById('profile-mobile');
+        if (mobileInput) mobileInput.value = u.mobile || '';
+
+        const emailInput = document.getElementById('profile-email');
+        if (emailInput) emailInput.value = u.email || '';
+
+        const solAddrInput = document.getElementById('profile-sol-address');
+        if (solAddrInput) solAddrInput.value = u.solAddress || '';
+
+        const sponsorEl = document.getElementById('user-sponsor');
+        if (sponsorEl) sponsorEl.innerText = u.sponsor || 'None';
+
+        const targetPlan = u.activePlanTier || 'NONE';
+        const targetDeposit = parseFloat(u.userDepositAmount) || 0.00;
+        activeDirectsCount = parseInt(u.activeDirectsCount) || 0;
+        totalSelfFarmingClaimed = parseFloat(u.totalSelfFarmingClaimed ?? u.selfFarmingBonus) || 0;
+        directReferralBonus = parseFloat(u.directReferralBonus ?? u.direct_referral_bonus) || 0;
+        teamReferralBonus = parseFloat(u.teamReferralBonus ?? u.team_referral_bonus) || 0;
+        teamOverrideBonus = parseFloat(u.teamOverrideBonus ?? u.team_override_bonus) || 0;
+        rankRoyaltyBonus = parseFloat(u.rankRoyaltyBonus ?? u.rank_royalty_bonus) || 0;
+        userStrongestDone = parseFloat(u.userStrongestDone ?? u.strongestDone) || 0;
+        userOtherDone = parseFloat(u.userOtherDone ?? u.otherDone) || 0;
+        highestAchievedRank = u.highestAchievedRank || 'NO RANK';
+
+        const bonusesTotal = Math.max(0, totalSelfFarmingClaimed + directReferralBonus + teamReferralBonus + teamOverrideBonus + rankRoyaltyBonus);
+        totalEarnedAmount = Math.max(bonusesTotal, parseFloat(u.totalEarnedAmount) || 0);
+        availableSolBalance = typeof u.availableSolBalance !== 'undefined'
+            ? Math.max(0, parseFloat(u.availableSolBalance) || 0)
+            : bonusesTotal;
+
+        updateMiningSpeedForPlan(targetPlan, targetDeposit);
+
+        if (typeof u.minedSolBalance !== 'undefined') {
+            minedSolBalance = Math.max(0, parseFloat(u.minedSolBalance) || 0);
+            lastMiningTickMs = Date.now();
+            renderMinedBalanceUI();
+        }
+
+        const statSelfEl = document.getElementById('stat-self-bonus');
+        if (statSelfEl) statSelfEl.innerText = `${totalSelfFarmingClaimed.toFixed(4)} SOL`;
+        const statDirectEl = document.getElementById('stat-direct-bonus');
+        if (statDirectEl) statDirectEl.innerText = `${directReferralBonus.toFixed(4)} SOL`;
+        const statTeamEl = document.getElementById('stat-team-bonus');
+        if (statTeamEl) statTeamEl.innerText = `${teamReferralBonus.toFixed(4)} SOL`;
+        const statOverrideEl = document.getElementById('stat-override-bonus');
+        if (statOverrideEl) statOverrideEl.innerText = `${teamOverrideBonus.toFixed(4)} SOL`;
+        const statRankEl = document.getElementById('stat-rank-bonus');
+        if (statRankEl) statRankEl.innerText = `${rankRoyaltyBonus.toFixed(4)} SOL`;
+
+        const totalEarnedEl = document.getElementById('total-earned-display');
+        if (totalEarnedEl) totalEarnedEl.innerHTML = `${totalEarnedAmount.toFixed(4)} <span class="text-xs text-white">SOL</span>`;
+
+        const balanceEl = document.getElementById('balance-display');
+        if (balanceEl) {
+            balanceEl.innerHTML = `<span class="bg-gradient-to-r from-[#9945FF] via-[#38bdf8] to-[#14F195] bg-clip-text text-transparent font-extrabold">${availableSolBalance.toFixed(4)}</span> <span class="text-xl text-[#14F195] font-bold">SOL</span>`;
+        }
+
+        promoBonusBalance = Number.isNaN(parseFloat(u.promoBonusBalance)) ? 0.0100 : parseFloat(u.promoBonusBalance);
+        totalPromoTopups = parseInt(u.promoTopupCount ?? u.totalPromoTopups) || 0;
+        updateDirectMembersUI();
+    }
+
+    async function viewUserAsAdminReadOnly(telegramId, displayName = '') {
+        if (!telegramId) {
+            alert('User ID not found.');
+            return;
+        }
+
+        isAdminReadOnlyView = true;
+        adminViewedUserId = String(telegramId);
+
+        const banner = document.getElementById('admin-readonly-banner');
+        const viewingLabel = document.getElementById('admin-viewing-user');
+        if (banner) banner.classList.remove('hidden');
+        if (viewingLabel) viewingLabel.innerText = `${displayName || 'User'} (${adminViewedUserId})`;
+
+        setReadOnlyControlsDisabled(true);
+        closeModal('adminModal');
+        switchTab('home');
+
+        try {
+            const res = await fetch('https://sol-mining-farm-bot-jrni.onrender.com/api/admin/search', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ query: adminViewedUserId })
+            });
+            const data = await res.json();
+            if (data.success && data.user) {
+                const rawUser = data.user.user || data.user;
+                applyTargetUserToDashboard(rawUser, adminViewedUserId, displayName);
+            }
+            if (typeof fetchTeamMembersFromDB === 'function') {
+                await fetchTeamMembersFromDB(adminViewedUserId, '');
+            }
+        } catch (err) {
+            console.error('Admin Read-Only View Error:', err);
+        }
+    }
+
+    function exitAdminReadOnlyView() {
+        isAdminReadOnlyView = false;
+        adminViewedUserId = null;
+
+        const banner = document.getElementById('admin-readonly-banner');
+        if (banner) banner.classList.add('hidden');
+
+        setReadOnlyControlsDisabled(false);
+        location.reload();
     }
 
     async function adminAction(type) {
