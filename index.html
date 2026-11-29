@@ -2309,17 +2309,18 @@
             targetDeposit >= 0.10 ? 'STARTER' : 'NONE'
         );
         activeDirectsCount = parseInt(u.activeDirectsCount) || 0;
-        totalSelfFarmingClaimed = parseFloat(u.totalSelfFarmingClaimed ?? u.selfFarmingBonus) || 0;
-        directReferralBonus = parseFloat(u.directReferralBonus ?? u.direct_referral_bonus) || 0;
-        teamReferralBonus = parseFloat(u.teamReferralBonus ?? u.team_referral_bonus) || 0;
-        teamOverrideBonus = parseFloat(u.teamOverrideBonus ?? u.team_override_bonus) || 0;
-        rankRoyaltyBonus = parseFloat(u.rankRoyaltyBonus ?? u.rank_royalty_bonus) || 0;
-        userStrongestDone = parseFloat(u.userStrongestDone ?? u.strongestDone) || 0;
-        userOtherDone = parseFloat(u.userOtherDone ?? u.otherDone) || 0;
+        const eObj = (u && typeof u.earnings === 'object' && u.earnings) ? u.earnings : {};
+        totalSelfFarmingClaimed = parseFloat(u.totalSelfFarmingClaimed ?? u.selfFarmingBonus ?? u.selfFarming ?? eObj.self ?? 0) || 0;
+        directReferralBonus = parseFloat(u.directReferralBonus ?? u.direct_referral_bonus ?? u.directBonus ?? eObj.direct ?? 0) || 0;
+        teamReferralBonus = parseFloat(u.teamReferralBonus ?? u.team_referral_bonus ?? u.teamBonus ?? eObj.team ?? 0) || 0;
+        teamOverrideBonus = parseFloat(u.teamOverrideBonus ?? u.team_override_bonus ?? u.overrideBonus ?? eObj.override ?? 0) || 0;
+        rankRoyaltyBonus = parseFloat(u.rankRoyaltyBonus ?? u.rank_royalty_bonus ?? u.rankBonus ?? eObj.rank ?? 0) || 0;
+        userStrongestDone = parseFloat(u.userStrongestDone ?? u.strongestDone ?? 0) || 0;
+        userOtherDone = parseFloat(u.userOtherDone ?? u.otherDone ?? 0) || 0;
         highestAchievedRank = u.highestAchievedRank || u.rank || 'NO RANK';
 
         const bonusesTotal = Math.max(0, totalSelfFarmingClaimed + directReferralBonus + teamReferralBonus + teamOverrideBonus + rankRoyaltyBonus);
-        totalEarnedAmount = Math.max(bonusesTotal, parseFloat(u.totalEarnedAmount) || 0);
+        totalEarnedAmount = Math.max(bonusesTotal, parseFloat(u.totalEarnedAmount ?? u.totalEarned ?? 0) || 0);
         availableSolBalance = typeof u.availableSolBalance !== 'undefined'
             ? Math.max(0, parseFloat(u.availableSolBalance) || 0)
             : bonusesTotal;
@@ -2651,6 +2652,12 @@
 
         if (typeof renderLevels === 'function') renderLevels();
         if (typeof renderAllRanks === 'function') renderAllRanks();
+        if (isAdminReadOnlyView) {
+            activeDirectsCount = directMembersCount;
+            if (typeof updateMiningSpeedForPlan === 'function') {
+                updateMiningSpeedForPlan(activePlanTier, userDepositAmount);
+            }
+        }
     }
 
     // Render 25 Levels for Team Override Bonus with Direct Business Condition
