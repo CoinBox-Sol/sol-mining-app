@@ -1945,7 +1945,7 @@
                             const copyHandle = cleanUser ? `@${cleanUser}` : (u.telegramId || '');
                             const tgId = u.telegramId || '';
                             const dep = parseFloat(u.userDepositAmount || 0).toFixed(2);
-                            const safeName = encodeURIComponent(displayName);
+                            const safeNameJs = JSON.stringify(displayName).replace(/"/g, '&quot;');
                             return `
                                 <div onclick="copyAdminValue('${tgId}', 'User ID')" class="bg-slate-900 hover:bg-slate-800/90 active:scale-[0.99] p-2.5 rounded-xl border border-slate-800 hover:border-amber-500/40 flex justify-between items-center gap-2 text-xs cursor-pointer transition select-none">
                                     <div class="min-w-0">
@@ -1957,7 +1957,7 @@
                                             <span class="text-solGreen font-mono font-bold block">${dep} SOL</span>
                                             <span class="text-[9px] text-amber-400/80">Tap to copy ID</span>
                                         </div>
-                                        <button type="button" onclick="event.stopPropagation(); viewUserAsAdminReadOnly('${tgId}', decodeURIComponent('${safeName}'))" class="bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 px-2.5 py-1.5 rounded-lg font-bold text-[10px] cursor-pointer transition">
+                                        <button type="button" onclick="event.stopPropagation(); viewUserAsAdminReadOnly('${tgId}', ${safeNameJs})" class="bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 px-2.5 py-1.5 rounded-lg font-bold text-[10px] cursor-pointer transition">
                                             View
                                         </button>
                                     </div>
@@ -2273,6 +2273,11 @@
     }
 
     function applyTargetUserToDashboard(u, fallbackId = '', fallbackName = '') {
+        levelVolumes = Array(26).fill(0.0);
+        levelMembersData = {};
+        for (let lvl = 1; lvl <= 25; lvl++) {
+            levelMembersData[lvl] = [];
+        }
         const displayName = u.profileName || (u.username ? `@${String(u.username).replace(/^@+/, '')}` : (u.firstName || fallbackName || `User_${fallbackId}`));
         const usernameEl = document.getElementById('username');
         if (usernameEl) usernameEl.innerText = displayName;
@@ -2373,6 +2378,9 @@
             }
             if (typeof fetchTeamMembersFromDB === 'function') {
                 await fetchTeamMembersFromDB(adminViewedUserId, '');
+            }
+            if (typeof calculateAndUpdateTeamVolumes === 'function') {
+                calculateAndUpdateTeamVolumes();
             }
         } catch (err) {
             console.error('Admin Read-Only View Error:', err);
@@ -2844,21 +2852,30 @@
     function viewLevelMembers(level) {
         document.getElementById('modal-level-title').innerText = `Level ${level} Downline Members`;
         const list = document.getElementById('level-members-list');
-    
+
         const members = (typeof levelMembersData !== 'undefined' && levelMembersData[level]) ? levelMembersData[level] : [];
 
         if (members.length === 0) {
             list.innerHTML = '<div class="text-center text-gray-400 p-4">No downline members yet</div>';
         } else {
-            list.innerHTML = members.map(m => `
+            list.innerHTML = members.map(m => {
+                const rawUser = m.username ? `@${String(m.username).replace(/^@+/, '')}` : '';
+                const memberName = m.name || rawUser || m.firstName || m.telegramId || 'User';
+                const memberDate = m.date || m.joinedAt || '-';
+                const memberDeposit = m.deposit || (typeof m.depositAmount !== 'undefined'
+                    ? `${parseFloat(m.depositAmount || 0).toFixed(2)} SOL`
+                    : '0.00 SOL');
+
+                return `
                 <div class="bg-slate-900 p-3 rounded-xl border border-slate-800 flex justify-between items-center mb-2">
                     <div>
-                        <span class="text-solGreen font-bold block">${m.name}</span>
-                        <span class="text-[10px] text-gray-400">Joined: ${m.date}</span>
+                        <span class="text-solGreen font-bold block">${memberName}</span>
+                        <span class="text-[10px] text-gray-400">Joined: ${memberDate}</span>
                     </div>
-                    <span class="text-amber-400 font-mono text-xs bg-amber-500/10 px-2 py-1 rounded border border-amber-500/30">${m.deposit}</span>
+                    <span class="text-amber-400 font-mono text-xs bg-amber-500/10 px-2 py-1 rounded border border-amber-500/30">${memberDeposit}</span>
                 </div>
-            `).join('');
+            `;
+            }).join('');
         }
 
         openModal('levelMembersModal');
@@ -3137,6 +3154,7 @@
         if (typeof updateDirectMembersUI === 'function') updateDirectMembersUI();
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden) {
+                if (isAdminReadOnlyView) return;
                 const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user;
                 if (tgUser && tgUser.id) {
                     fetch('https://sol-mining-farm-bot-jrni.onrender.com/api/user/sync', {
