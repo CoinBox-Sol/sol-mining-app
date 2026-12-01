@@ -1735,19 +1735,24 @@ async function handleBotStart(msg) {
         ? `${MINI_APP_URL}?startapp=${encodeURIComponent(cleanSponsorRaw(user.sponsor))}`
         : MINI_APP_URL;
 
+    await tgApi('setChatMenuButton', {
+        chat_id: msg.chat.id,
+        menu_button: {
+            type: 'web_app',
+            text: 'Start Farming App',
+            web_app: { url: appLaunchUrl }
+        }
+    });
+
     await tgApi('sendMessage', {
         chat_id: msg.chat.id,
         text:
-            `⚡ <b>SolMiningFarmBot</b>\n\n` +
-            `• Status: <b>Active ID</b>\n` +
+            `⚡ <b>Welcome to SolMiningFarmBot</b>\n\n` +
+            `Your autonomous Solana farming & referral hub is ready.\n\n` +
+            `• Account Status: <b>Active</b>\n` +
             `• Sponsor: <b>${savedSponsor}</b>\n\n` +
-            `Open Mini App below to start mining:`,
-        parse_mode: 'HTML',
-        reply_markup: {
-            inline_keyboard: [[
-                { text: '🚀 Open SolMiningFarm Mini App', web_app: { url: appLaunchUrl } }
-            ]]
-        }
+            `Tap the <b>Start Farming App</b> button below to launch the app and manage your mining rewards.`,
+        parse_mode: 'HTML'
     });
 }
 
