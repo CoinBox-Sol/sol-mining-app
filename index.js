@@ -1748,7 +1748,8 @@ async function handleBotStart(msg) {
         chat_id: msg.chat.id,
         photo: 'AgACAgUAAxkDAAIEHms0qo0VqA3ujQIj2t1cgweVH2y0AAISF2sbduB5VHNobOBMzKyhAQADAgADdwADPQQ',
         caption:
-            `⚡ <b>Welcome to SolMiningFarmBot Telegram MiniApp</b>\n\n` +
+            `⚡ <b>Welcome to SolMiningFarmBot</b>\n` +
+            `📱 <b>Telegram MiniApp</b>\n\n` +
             `Your Autonomous Solana Farming & Referral hub is Ready.\n\n` +
             `• Account Status: <b>Active</b>\n` +
             `• Sponsor: <b>${savedSponsor}</b>\n\n` +
