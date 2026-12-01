@@ -1321,6 +1321,9 @@ app.post('/api/admin/broadcast', upload.single('photo'), async (req, res) => {
                 }
 
                 const result = await response.json();
+                if (result.ok && result.result?.photo?.length) {
+                    console.log('BROADCAST PHOTO FILE_ID:', result.result.photo[result.result.photo.length - 1].file_id);
+                }
                 if (result.ok) {
                     successCount++;
                 } else {
