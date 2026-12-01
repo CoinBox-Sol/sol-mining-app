@@ -327,6 +327,50 @@ function updateUserRankFromLegs(user) {
     user.rankRoyaltyBonus = achievedRoyalty;
 }
 
+const TEAM_REFERRAL_RATES = {
+    2: 0.04,
+    3: 0.03,
+    4: 0.02,
+    5: 0.01
+};
+
+async function syncReferralBonusesForUpline(uplineDoc, allUsers) {
+    if (!uplineDoc) return;
+    const rootSet = getUserIdentifiersSet(uplineDoc);
+    const levelsMap = getDownlineByLevels(allUsers, rootSet, 5);
+
+    const l1Members = levelsMap[1] || [];
+    const l1TotalDeposit = l1Members.reduce((sum, m) => sum + (parseFloat(m.depositAmount) || 0), 0);
+    const nextDirectBonus = Number((l1TotalDeposit * 0.05).toFixed(6));
+
+    const activeDirects = l1Members.filter(m => (parseFloat(m.depositAmount) || 0) > 0).length;
+    let nextTeamBonus = 0;
+
+    for (let lvl = 2; lvl <= 5; lvl++) {
+        const reqDirects = lvl - 1;
+        const rate = TEAM_REFERRAL_RATES[lvl] || 0;
+        if (activeDirects >= reqDirects && rate > 0) {
+            const lvlDeposit = (levelsMap[lvl] || []).reduce((sum, m) => sum + (parseFloat(m.depositAmount) || 0), 0);
+            nextTeamBonus += lvlDeposit * rate;
+        }
+    }
+    nextTeamBonus = Number(nextTeamBonus.toFixed(6));
+
+    const prevDirect = parseFloat(uplineDoc.directReferralBonus) || 0;
+    const prevTeam = parseFloat(uplineDoc.teamReferralBonus) || 0;
+
+    const directDiff = Math.max(0, Number((nextDirectBonus - prevDirect).toFixed(6)));
+    const teamDiff = Math.max(0, Number((nextTeamBonus - prevTeam).toFixed(6)));
+    const totalCredit = Number((directDiff + teamDiff).toFixed(6));
+
+    uplineDoc.directReferralBonus = nextDirectBonus;
+    uplineDoc.teamReferralBonus = nextTeamBonus;
+
+    if (totalCredit > 0 && !uplineDoc.isBlocked) {
+        uplineDoc.availableSolBalance = Number(((parseFloat(uplineDoc.availableSolBalance) || 0) + totalCredit).toFixed(6));
+    }
+}
+
 async function recalculateUserLegs(user) {
     try {
         const allUsers = await User.find(
@@ -343,6 +387,7 @@ async function recalculateUserLegs(user) {
             user.userOtherDone = 0.0;
             user.activeDirectsCount = 0;
             user.directReferralBonus = 0.0;
+            user.teamReferralBonus = 0.0;
             updateUserRankFromLegs(user);
             return;
         }
@@ -350,8 +395,7 @@ async function recalculateUserLegs(user) {
         const activeDirects = directs.filter(d => (parseFloat(d.depositAmount) || 0) > 0);
         user.activeDirectsCount = activeDirects.length;
 
-        const totalDirectDeposit = directs.reduce((acc, d) => acc + (parseFloat(d.depositAmount) || 0), 0);
-        user.directReferralBonus = totalDirectDeposit * 0.05;
+        await syncReferralBonusesForUpline(user, allUsers);
 
         const branchVolumes = directs.map(d => {
             const directDoc = allUsers.find(u => String(u.telegramId).trim() === String(d.telegramId).trim());
