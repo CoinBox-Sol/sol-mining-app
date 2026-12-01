@@ -1321,9 +1321,6 @@ app.post('/api/admin/broadcast', upload.single('photo'), async (req, res) => {
                 }
 
                 const result = await response.json();
-                if (result.ok && result.result?.photo?.length) {
-                    console.log('BROADCAST PHOTO FILE_ID:', result.result.photo[result.result.photo.length - 1].file_id);
-                }
                 if (result.ok) {
                     successCount++;
                 } else {
@@ -1747,15 +1744,24 @@ async function handleBotStart(msg) {
         }
     });
 
-    await tgApi('sendMessage', {
+    await tgApi('sendPhoto', {
         chat_id: msg.chat.id,
-        text:
-            `⚡ <b>Welcome to SolMiningFarmBot</b>\n\n` +
-            `Your autonomous Solana farming & referral hub is ready.\n\n` +
+        photo: 'AgACAgUAAxkDAAIEHms0qo0VqA3ujQIj2t1cgweVH2y0AAISF2sbduB5VHNobOBMzKyhAQADAgADdwADPQQ',
+        caption:
+            `⚡ <b>Welcome to SolMiningFarmBot MiniApp</b>\n\n` +
+            `Your Autonomous Solana Farming & Referral hub is Ready.\n\n` +
             `• Account Status: <b>Active</b>\n` +
             `• Sponsor: <b>${savedSponsor}</b>\n\n` +
-            `Tap the <b>Start Farming App</b> button below to launch the app and manage your mining rewards.`,
-        parse_mode: 'HTML'
+            `Tap the <b>Start Farming App</b> Button Below to Launch the App and Manage your Mining Rewards.`,
+        parse_mode: 'HTML',
+        reply_markup: {
+            inline_keyboard: [[
+                {
+                    text: 'Start Farming App',
+                    web_app: { url: appLaunchUrl }
+                }
+            ]]
+        }
     });
 }
 
