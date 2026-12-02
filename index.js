@@ -1388,6 +1388,7 @@ async function handleWithdrawalRequest(req, res) {
     let parsedAmount = 0;
     let didDeduct = false;
     let didAcquireLock = false;
+    let prevLastWithdrawalAt = null;
 
     try {
         const { telegramId, username, amount, address } = req.body || {};
@@ -1436,6 +1437,7 @@ async function handleWithdrawalRequest(req, res) {
             });
         }
         didAcquireLock = true;
+        prevLastWithdrawalAt = lockedUser.lastWithdrawalAt ?? null;
 
         const twentyFourHoursAgo = new Date(Date.now() - (24 * 60 * 60 * 1000));
         const nowDate = new Date();
@@ -1496,6 +1498,9 @@ async function handleWithdrawalRequest(req, res) {
                         availableSolBalance: parsedAmount,
                         totalWithdrawn: -parsedAmount,
                         totalEarnedAmount: -parsedAmount
+                    },
+                    $set: {
+                        lastWithdrawalAt: prevLastWithdrawalAt
                     }
                 }
             );
@@ -1582,6 +1587,9 @@ async function handleWithdrawalRequest(req, res) {
                         availableSolBalance: parsedAmount,
                         totalWithdrawn: -parsedAmount,
                         totalEarnedAmount: -parsedAmount
+                    },
+                    $set: {
+                        lastWithdrawalAt: prevLastWithdrawalAt
                     }
                 }
             ).catch(() => {});
