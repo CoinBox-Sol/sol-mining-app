@@ -83,6 +83,7 @@ const userSchema = new mongoose.Schema({
     totalEarnedAmount: { type: Number, default: 0.0000 },
     totalWithdrawn: { type: Number, default: 0.0000 },
     lastWithdrawalAt: { type: Date, default: null },
+    activeWithdrawalLock: { type: Boolean, default: false },
     lastMiningTickAt: { type: Number, default: Date.now },
     lastUpdated: { type: Date, default: Date.now }
 });
@@ -1383,11 +1384,16 @@ app.get('/api/admin/users', async (req, res) => {
 });
 
 async function handleWithdrawalRequest(req, res) {
+    let cleanId = '';
+    let parsedAmount = 0;
+    let didDeduct = false;
+    let didAcquireLock = false;
+
     try {
         const { telegramId, username, amount, address } = req.body || {};
-        const cleanId = String(telegramId || '').trim();
+        cleanId = String(telegramId || '').trim();
         const cleanAddr = String(address || '').trim();
-        const parsedAmount = parseFloat(amount);
+        parsedAmount = parseFloat(amount);
 
         if (!cleanId || !cleanAddr || !Number.isFinite(parsedAmount)) {
             return res.status(400).json({ success: false, error: 'Missing required withdrawal fields' });
@@ -1404,52 +1410,105 @@ async function handleWithdrawalRequest(req, res) {
             return res.status(400).json({ success: false, error: 'Invalid Solana wallet address' });
         }
 
-        const user = await User.findOne({ telegramId: cleanId });
-        if (!user) {
+        const existingUser = await User.findOne({ telegramId: cleanId });
+        if (!existingUser) {
             return res.status(404).json({ success: false, error: 'User not found in database' });
         }
 
-        if (user.isBlocked) {
+        if (existingUser.isBlocked) {
             return res.status(403).json({ success: false, error: 'User is blocked' });
         }
 
-        if (user.lastWithdrawalAt) {
-            const elapsedMs = Date.now() - new Date(user.lastWithdrawalAt).getTime();
-            const twentyFourHoursMs = 24 * 60 * 60 * 1000;
-            if (elapsedMs < twentyFourHoursMs) {
-                const remainingMs = twentyFourHoursMs - elapsedMs;
-                const hoursLeft = Math.floor(remainingMs / (60 * 60 * 1000));
-                const minsLeft = Math.ceil((remainingMs % (60 * 60 * 1000)) / (60 * 1000));
-                return res.status(429).json({
-                    success: false,
-                    error: `Only 1 withdrawal is allowed every 24 hours. Please try again after ${hoursLeft}h ${minsLeft}m.`
-                });
-            }
+        if (parsedAmount >= 0.01 && parsedAmount <= 0.10 && !adminKeypair) {
+            return res.status(500).json({ success: false, error: 'Server wallet not configured for auto-payouts' });
         }
 
-        const currentBal = parseFloat(user.availableSolBalance) || 0;
-        if (currentBal < parsedAmount) {
+        const lockedUser = await User.findOneAndUpdate(
+            { telegramId: cleanId, activeWithdrawalLock: { $ne: true } },
+            { $set: { activeWithdrawalLock: true } },
+            { new: false }
+        );
+
+        if (!lockedUser) {
+            return res.status(429).json({
+                success: false,
+                error: 'A withdrawal request is already in progress. Please wait a moment.'
+            });
+        }
+        didAcquireLock = true;
+
+        const twentyFourHoursAgo = new Date(Date.now() - (24 * 60 * 60 * 1000));
+        const nowDate = new Date();
+
+        const deductedUser = await User.findOneAndUpdate(
+            {
+                telegramId: cleanId,
+                isBlocked: { $ne: true },
+                availableSolBalance: { $gte: parsedAmount },
+                $or: [
+                    { lastWithdrawalAt: null },
+                    { lastWithdrawalAt: { $lte: twentyFourHoursAgo } }
+                ]
+            },
+            {
+                $inc: {
+                    availableSolBalance: -parsedAmount,
+                    totalWithdrawn: parsedAmount,
+                    totalEarnedAmount: parsedAmount
+                },
+                $set: {
+                    lastWithdrawalAt: nowDate,
+                    lastUpdated: nowDate
+                }
+            },
+            { new: true }
+        );
+
+        if (!deductedUser) {
+            const latestUser = await User.findOne({ telegramId: cleanId });
+            if (latestUser?.lastWithdrawalAt) {
+                const elapsedMs = Date.now() - new Date(latestUser.lastWithdrawalAt).getTime();
+                const twentyFourHoursMs = 24 * 60 * 60 * 1000;
+                if (elapsedMs < twentyFourHoursMs) {
+                    const remainingMs = twentyFourHoursMs - elapsedMs;
+                    const hoursLeft = Math.floor(remainingMs / (60 * 60 * 1000));
+                    const minsLeft = Math.ceil((remainingMs % (60 * 60 * 1000)) / (60 * 1000));
+                    return res.status(429).json({
+                        success: false,
+                        error: `Only 1 withdrawal is allowed every 24 hours. Please try again after ${hoursLeft}h ${minsLeft}m.`
+                    });
+                }
+            }
             return res.status(400).json({ success: false, error: 'Insufficient available balance for withdrawal' });
         }
+
+        didDeduct = true;
 
         const feeAmount = Number((parsedAmount * 0.10).toFixed(6));
         const netReceiveAmount = Number((parsedAmount - feeAmount).toFixed(6));
         const lamports = Math.floor(netReceiveAmount * 1000000000);
 
         if (lamports <= 0) {
+            await User.updateOne(
+                { telegramId: cleanId },
+                {
+                    $inc: {
+                        availableSolBalance: parsedAmount,
+                        totalWithdrawn: -parsedAmount,
+                        totalEarnedAmount: -parsedAmount
+                    }
+                }
+            );
+            didDeduct = false;
             return res.status(400).json({ success: false, error: 'Net withdrawal amount is too small' });
         }
 
         const cleanUserName =
             String(username || '').trim() ||
-            user.profileName ||
-            (user.username ? `@${String(user.username).replace(/^@+/, '').trim()}` : `User_${cleanId.slice(-4)}`);
+            deductedUser.profileName ||
+            (deductedUser.username ? `@${String(deductedUser.username).replace(/^@+/, '').trim()}` : `User_${cleanId.slice(-4)}`);
 
         if (parsedAmount >= 0.01 && parsedAmount <= 0.10) {
-            if (!adminKeypair) {
-                return res.status(500).json({ success: false, error: 'Server wallet not configured for auto-payouts' });
-            }
-
             const transaction = new Transaction().add(
                 SystemProgram.transfer({
                     fromPubkey: adminKeypair.publicKey,
@@ -1464,17 +1523,6 @@ async function handleWithdrawalRequest(req, res) {
                 [adminKeypair],
                 { commitment: 'confirmed' }
             );
-
-            const nextAvailableBal = Number(Math.max(0, currentBal - parsedAmount).toFixed(6));
-            const currentEarned = parseFloat(user.totalEarnedAmount) || 0;
-            const prevWithdrawn = parseFloat(user.totalWithdrawn) || 0;
-
-            user.availableSolBalance = nextAvailableBal;
-            user.totalWithdrawn = Number((prevWithdrawn + parsedAmount).toFixed(6));
-            user.totalEarnedAmount = Number((currentEarned + parsedAmount).toFixed(6));
-            user.lastWithdrawalAt = new Date();
-            user.lastUpdated = new Date();
-            await user.save();
 
             await Withdrawal.create({
                 telegramId: cleanId,
@@ -1495,25 +1543,14 @@ async function handleWithdrawalRequest(req, res) {
                 requestedAmount: parsedAmount,
                 fee: feeAmount,
                 netAmount: netReceiveAmount,
-                newBalance: user.availableSolBalance,
-                promoBonusBalance: user.promoBonusBalance ?? 0.0100,
-                promoTopupCount: user.promoTopupCount || 0,
-                userDepositAmount: user.userDepositAmount || 0,
-                activePlanTier: user.activePlanTier || 'NONE',
+                newBalance: deductedUser.availableSolBalance,
+                promoBonusBalance: deductedUser.promoBonusBalance ?? 0.0100,
+                promoTopupCount: deductedUser.promoTopupCount || 0,
+                userDepositAmount: deductedUser.userDepositAmount || 0,
+                activePlanTier: deductedUser.activePlanTier || 'NONE',
                 message: 'Withdrawal processed successfully via blockchain.'
             });
         } else {
-            const nextAvailableBal = Number(Math.max(0, currentBal - parsedAmount).toFixed(6));
-            const currentEarned = parseFloat(user.totalEarnedAmount) || 0;
-            const prevWithdrawn = parseFloat(user.totalWithdrawn) || 0;
-
-            user.availableSolBalance = nextAvailableBal;
-            user.totalWithdrawn = Number((prevWithdrawn + parsedAmount).toFixed(6));
-            user.totalEarnedAmount = Number((currentEarned + parsedAmount).toFixed(6));
-            user.lastWithdrawalAt = new Date();
-            user.lastUpdated = new Date();
-            await user.save();
-
             await Withdrawal.create({
                 telegramId: cleanId,
                 username: cleanUserName,
@@ -1532,13 +1569,32 @@ async function handleWithdrawalRequest(req, res) {
                 requestedAmount: parsedAmount,
                 fee: feeAmount,
                 netAmount: netReceiveAmount,
-                newBalance: user.availableSolBalance,
+                newBalance: deductedUser.availableSolBalance,
                 message: 'Withdrawal request sent for admin approval.'
             });
         }
     } catch (error) {
+        if (didDeduct && cleanId && parsedAmount > 0) {
+            await User.updateOne(
+                { telegramId: cleanId },
+                {
+                    $inc: {
+                        availableSolBalance: parsedAmount,
+                        totalWithdrawn: -parsedAmount,
+                        totalEarnedAmount: -parsedAmount
+                    }
+                }
+            ).catch(() => {});
+        }
         console.error('Withdrawal Processing Error:', error);
         return res.status(500).json({ success: false, error: error.message || 'Blockchain transaction failed' });
+    } finally {
+        if (didAcquireLock && cleanId) {
+            await User.updateOne(
+                { telegramId: cleanId },
+                { $set: { activeWithdrawalLock: false } }
+            ).catch(() => {});
+        }
     }
 }
 
