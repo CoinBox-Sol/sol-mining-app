@@ -1600,8 +1600,11 @@
         window.open(whatsappUrl, '_blank');
     }
 
+    let isSubmittingWithdrawal = false;
+
     async function submitWithdrawal() {
-        if (isAdminReadOnlyView) return;
+        if (isAdminReadOnlyView || isSubmittingWithdrawal) return;
+
         const amt = parseFloat(document.getElementById('withdraw-amount').value);
         const addr = document.getElementById('withdraw-address').value.trim();
         const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user;
@@ -1625,8 +1628,16 @@
             return;
         }
 
-        if (amt >= 0.01 && amt <= 0.10) {
-            try {
+        const withdrawBtn = document.querySelector('#withdrawModal button[onclick="submitWithdrawal()"]');
+        const originalBtnText = withdrawBtn ? withdrawBtn.innerText : 'Submit Withdrawal Request';
+        isSubmittingWithdrawal = true;
+        if (withdrawBtn) {
+            withdrawBtn.disabled = true;
+            withdrawBtn.innerText = 'Processing...';
+        }
+
+        try {
+            if (amt >= 0.01 && amt <= 0.10) {
                 const res = await fetch('https://sol-mining-farm-bot-jrni.onrender.com/api/withdraw', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1667,13 +1678,7 @@
                     "✅ Withdrawal Successful!",
                     `Requested: <strong>${amt.toFixed(4)} SOL</strong><br>• Fee (10%): ${apiFee.toFixed(4)} SOL<br>• You Will Receive: <strong>${apiNet.toFixed(4)} SOL</strong><br><br><span class="text-gray-400">🔗 TxID:</span><br><span class="text-[10px] font-mono break-all text-solGreen">${realTxId}</span>`
                 );
-            } catch (err) {
-                console.error("Auto-Withdrawal Error:", err);
-                showBotAlert("❌ Error", "Server connection error while processing withdrawal.");
-                return;
-            }
-        } else {
-            try {
+            } else {
                 const res = await fetch('https://sol-mining-farm-bot-jrni.onrender.com/api/withdraw/request', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1711,15 +1716,20 @@
                     "⏳ Pending Admin Approval",
                     `Requested: <strong>${amt.toFixed(4)} SOL</strong><br>• Fee (10%): ${feeAmount.toFixed(4)} SOL<br>• You Will Receive: <strong>${netReceiveAmount.toFixed(4)} SOL</strong><br><br>Sent for admin approval.`
                 );
-            } catch (err) {
-                console.error("Pending Withdrawal Error:", err);
-                showBotAlert("❌ Error", "Server connection error while submitting withdrawal.");
-                return;
+            }
+
+            document.getElementById('withdraw-amount').value = '';
+            closeModal('withdrawModal');
+        } catch (err) {
+            console.error("Withdrawal Error:", err);
+            showBotAlert("❌ Error", "Server connection error while processing withdrawal.");
+        } finally {
+            isSubmittingWithdrawal = false;
+            if (withdrawBtn) {
+                withdrawBtn.disabled = false;
+                withdrawBtn.innerText = originalBtnText;
             }
         }
-
-        document.getElementById('withdraw-amount').value = '';
-        closeModal('withdrawModal');
     }
 
     // Helper function to show Telegram-style custom bot alert boxes
