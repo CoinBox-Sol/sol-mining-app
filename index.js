@@ -770,6 +770,7 @@ app.post('/api/user/sync', async (req, res) => {
         const isExplicitClaim = req.body.isClaim === true;
 
         await recalculateUserLegs(user);
+        user.activeDirectsCount = Math.max(0, parseInt(user.activeDirectsCount, 10) || 0);
 
         const nowMs = Date.now();
         applyPromoAutoTopup(user, nowMs);
