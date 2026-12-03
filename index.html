@@ -2659,8 +2659,22 @@
 
         const totalVolEl = document.getElementById('team-total-volume');
         if (totalVolEl) totalVolEl.innerText = `${totalTeamVol.toFixed(2)} SOL`;
+        let topupDirectsCount = 0;
+        if (Array.isArray(levelMembersData?.[1])) {
+            topupDirectsCount = levelMembersData[1].filter(m => {
+                if (typeof m === 'object' && m !== null) {
+                    const amt = parseFloat(m.depositAmount ?? m.deposit);
+                    return Number.isFinite(amt) && amt > 0;
+                }
+                const match = String(m || '').match(/[\d.]+/);
+                return match ? parseFloat(match[0]) > 0 : false;
+            }).length;
+        } else if (typeof activeDirectsCount !== 'undefined') {
+            topupDirectsCount = parseInt(activeDirectsCount, 10) || 0;
+        }
+
         const hasSelfTopup = (parseFloat(userDepositAmount) > 0) || (activePlanTier && activePlanTier !== 'NONE');
-        const directsForLevels = directMembersCount;
+        const directsForLevels = topupDirectsCount;
 
         const setIcon = (id, ok) => {
             const el = document.getElementById(id);
