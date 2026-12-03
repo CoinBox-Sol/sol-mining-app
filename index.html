@@ -681,12 +681,12 @@
             <div class="bg-gradient-to-r from-indigo-950/70 via-cardBg to-purple-950/70 border border-indigo-500/40 rounded-2xl p-4 space-y-2 shadow-lg">
                 <div class="flex justify-between items-center">
                     <h3 class="text-sm font-black text-white flex items-center space-x-1.5">
-                        <span>🎯</span> <span>Direct Referral Bonus (Level 1)</span>
+                        <span>🎯</span> <span>Direct Referral Bonus (Level 1)</span> <span id="l1-status-icon">❌</span>
                     </h3>
                     <span class="bg-indigo-500/20 text-indigo-300 text-sm font-black px-3 py-0.5 rounded-full font-mono border border-indigo-500/30">5%</span>
                 </div>
                 <p class="text-xs text-gray-300 leading-relaxed font-sans">
-                    Earn an instant <strong class="text-white font-bold">5% Direct Referral Bonus</strong> on every deposit made by your Level 1 direct referrals.
+                    Earn an instant <strong class="text-white font-bold">5% Direct Referral Bonus</strong> on every deposit made by your Level 1 direct referrals (requires your own ID top-up).
                 </p>
             </div>
 
@@ -701,19 +701,19 @@
                 </div>
                 <div class="grid grid-cols-2 gap-2 text-xs font-mono">
                     <div class="bg-slate-900/80 p-2.5 rounded-xl border border-blue-500/20">
-                        <span class="text-gray-300 block text-[10px]">Level 2: <strong class="text-cyan-400 font-bold">4.0%</strong></span>
+                        <span class="text-gray-300 block text-[10px]">Level 2: <strong class="text-cyan-400 font-bold">4.0%</strong> <span id="l2-status-icon">❌</span></span>
                         <span class="text-[10px] text-gray-400">Req: 1 Active Direct</span>
                     </div>
                     <div class="bg-slate-900/80 p-2.5 rounded-xl border border-blue-500/20">
-                        <span class="text-gray-300 block text-[10px]">Level 3: <strong class="text-cyan-400 font-bold">3.0%</strong></span>
+                        <span class="text-gray-300 block text-[10px]">Level 3: <strong class="text-cyan-400 font-bold">3.0%</strong> <span id="l3-status-icon">❌</span></span>
                         <span class="text-[10px] text-gray-400">Req: 2 Active Directs</span>
                     </div>
                     <div class="bg-slate-900/80 p-2.5 rounded-xl border border-blue-500/20">
-                        <span class="text-gray-300 block text-[10px]">Level 4: <strong class="text-cyan-400 font-bold">2.0%</strong></span>
+                        <span class="text-gray-300 block text-[10px]">Level 4: <strong class="text-cyan-400 font-bold">2.0%</strong> <span id="l4-status-icon">❌</span></span>
                         <span class="text-[10px] text-gray-400">Req: 3 Active Directs</span>
                     </div>
                     <div class="bg-slate-900/80 p-2.5 rounded-xl border border-blue-500/20">
-                        <span class="text-gray-300 block text-[10px]">Level 5: <strong class="text-cyan-400 font-bold">1.0%</strong></span>
+                        <span class="text-gray-300 block text-[10px]">Level 5: <strong class="text-cyan-400 font-bold">1.0%</strong> <span id="l5-status-icon">❌</span></span>
                         <span class="text-[10px] text-gray-400">Req: 4 Active Directs</span>
                     </div>
                 </div>
@@ -2659,6 +2659,19 @@
 
         const totalVolEl = document.getElementById('team-total-volume');
         if (totalVolEl) totalVolEl.innerText = `${totalTeamVol.toFixed(2)} SOL`;
+        const hasSelfTopup = (parseFloat(userDepositAmount) > 0) || (activePlanTier && activePlanTier !== 'NONE');
+        const directsForLevels = directMembersCount;
+
+        const setIcon = (id, ok) => {
+            const el = document.getElementById(id);
+            if (el) el.innerText = ok ? '✅' : '❌';
+        };
+
+        setIcon('l1-status-icon', hasSelfTopup);
+        setIcon('l2-status-icon', hasSelfTopup && directsForLevels >= 1);
+        setIcon('l3-status-icon', hasSelfTopup && directsForLevels >= 2);
+        setIcon('l4-status-icon', hasSelfTopup && directsForLevels >= 3);
+        setIcon('l5-status-icon', hasSelfTopup && directsForLevels >= 4);
 
         if (typeof renderLevels === 'function') renderLevels();
         if (typeof renderAllRanks === 'function') renderAllRanks();
