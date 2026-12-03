@@ -493,8 +493,12 @@ async function distributeTeamOverrideBonus(claimerUser, claimedAmount) {
 
         const cfg = OVERRIDE_LEVEL_CONFIG[lvl];
         const directBusiness = getUserDirectBusiness(uplineDoc);
+        const uplineDeposit = parseFloat(uplineDoc.userDepositAmount) || 0;
+        const uplineHasSelfTopup =
+            uplineDeposit > 0 ||
+            (uplineDoc.activePlanTier && uplineDoc.activePlanTier !== 'NONE');
 
-        if (cfg && !uplineDoc.isBlocked && directBusiness >= cfg.reqDirect) {
+        if (cfg && !uplineDoc.isBlocked && uplineHasSelfTopup && directBusiness >= cfg.reqDirect) {
             const overrideAmt = amount * cfg.rate;
             if (overrideAmt > 0) {
                 uplineDoc.teamOverrideBonus = (parseFloat(uplineDoc.teamOverrideBonus) || 0) + overrideAmt;
