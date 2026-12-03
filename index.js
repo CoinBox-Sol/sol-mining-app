@@ -337,6 +337,12 @@ const TEAM_REFERRAL_RATES = {
 
 async function syncReferralBonusesForUpline(uplineDoc, allUsers) {
     if (!uplineDoc) return;
+    const hasSelfTopup = (parseFloat(uplineDoc.userDepositAmount) || 0) > 0;
+    if (!hasSelfTopup) {
+        uplineDoc.directReferralBonus = 0;
+        uplineDoc.teamReferralBonus = 0;
+        return;
+    }
     const rootSet = getUserIdentifiersSet(uplineDoc);
     const levelsMap = getDownlineByLevels(allUsers, rootSet, 5);
 
