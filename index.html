@@ -1098,6 +1098,20 @@
     let adminPendingWithdrawals = [];
     let completedWithdrawals = [];
 
+    function getActiveTopupDirectsCount() {
+        if (Array.isArray(levelMembersData?.[1]) && levelMembersData[1].length > 0) {
+            return levelMembersData[1].filter(m => {
+                if (typeof m === 'object' && m !== null) {
+                    const amt = parseFloat(m.depositAmount ?? m.deposit);
+                    return Number.isFinite(amt) && amt > 0;
+                }
+                const match = String(m || '').match(/[\d.]+/);
+                return match ? parseFloat(match[0]) > 0 : false;
+            }).length;
+        }
+        return parseInt(activeDirectsCount, 10) || 0;
+    }
+    
     // Update mining speed and hashrate based on precise package tier and daily percentage rules
     function updateMiningSpeedForPlan(planName, depositAmount = 0.00) {
         activePlanTier = planName;
@@ -1115,7 +1129,8 @@
         let selfFarmingAmountClass = "text-base font-black text-solGreen font-mono";
         let selfFarmingPctClass = "text-[10px] text-emerald-400 font-mono font-bold";
 
-        const activeCapMultiplier = (activeDirectsCount >= 1) ? 5.0 : 2.5;
+        const topupDirects = getActiveTopupDirectsCount();
+        const activeCapMultiplier = (topupDirects >= 1) ? 5.0 : 2.5;
 
         let robotSvgMarkup = '';
         let botStatusLabel = 'TeleBot Mining...';
@@ -3107,7 +3122,7 @@
                         // Update Remaining Capacity during background sync
                         const remCapEl = document.getElementById('remaining-cap-amount');
                         if (remCapEl) {
-                            let maxCapVal = userDepositAmount * ((activeDirectsCount >= 1) ? 5.0 : 2.5);
+                            let maxCapVal = userDepositAmount * ((getActiveTopupDirectsCount() >= 1) ? 5.0 : 2.5);
                             let remainingCapVal = Math.max(0, maxCapVal - totalEarnedAmount);
                             remCapEl.innerText = `${remainingCapVal.toFixed(4)} SOL`;
                         }
@@ -3174,6 +3189,7 @@
                         if (data.user.telegramId) {
                             await fetchTeamMembersFromDB(data.user.telegramId.toString(), data.user.username || '');
                             calculateAndUpdateTeamVolumes();
+                            updateMiningSpeedForPlan(activePlanTier, userDepositAmount);
                         }
                     }
                 }
