@@ -2445,6 +2445,9 @@
             if (typeof fetchTeamMembersFromDB === 'function') {
                 await fetchTeamMembersFromDB(adminViewedUserId, '');
             }
+            if (typeof fetchUserTransactionHistory === 'function') {
+                await fetchUserTransactionHistory(adminViewedUserId);
+            }
             if (typeof calculateAndUpdateTeamVolumes === 'function') {
                 calculateAndUpdateTeamVolumes();
             }
