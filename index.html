@@ -431,31 +431,38 @@
                 </div>
             </div>
             <!-- Deposit & Withdrawal History Card -->
-            <div class="bg-cardBg border border-cardBorder rounded-2xl p-4 space-y-3 shadow-lg">
-                <div class="flex justify-between items-center border-b border-slate-800 pb-2">
-                    <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center space-x-1.5">
-                        <span>📜</span> <span>DEPOSIT & WITHDRAWAL HISTORY</span>
+            <div class="bg-gradient-to-br from-indigo-950/60 via-slate-900/90 to-emerald-950/50 border border-indigo-500/30 rounded-2xl p-4 space-y-3 shadow-[0_0_25px_rgba(79,70,229,0.12)]">
+                <div class="flex items-center justify-between gap-2 border-b border-indigo-500/20 pb-2.5">
+                    <h3 class="text-[11px] sm:text-xs font-extrabold bg-gradient-to-r from-sky-300 via-indigo-200 to-emerald-300 bg-clip-text text-transparent uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap">
+                        <span>📜</span>
+                        <span>DEPOSIT & WITHDRAWAL HISTORY</span>
                     </h3>
-                    <div class="flex space-x-1.5 font-mono text-[10px] font-bold">
-                        <button type="button" id="hist-tab-deposits" onclick="switchHistoryTab('deposits')" class="bg-blue-600/30 text-blue-300 border border-blue-500/40 px-2.5 py-1 rounded-lg cursor-pointer">
-                            Deposits
-                        </button>
-                        <button type="button" id="hist-tab-withdrawals" onclick="switchHistoryTab('withdrawals')" class="bg-slate-900 text-gray-400 border border-slate-800 px-2.5 py-1 rounded-lg cursor-pointer">
-                            Withdrawals
-                        </button>
-                    </div>
+                    <span class="text-[10px] font-mono text-emerald-300/90 bg-emerald-500/10 border border-emerald-400/25 px-2 py-0.5 rounded-full whitespace-nowrap">
+                        LIVE LOGS
+                    </span>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5">
+                    <button type="button" id="hist-tab-deposits" onclick="switchHistoryTab('deposits')" class="w-full py-2.5 px-3 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 shadow-lg shadow-indigo-600/30 border border-blue-400/30 flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap">
+                        <span>💰</span>
+                        <span>Deposit History</span>
+                    </button>
+                    <button type="button" id="hist-tab-withdrawals" onclick="switchHistoryTab('withdrawals')" class="w-full py-2.5 px-3 rounded-xl font-bold text-xs text-gray-300 bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap">
+                        <span>🎁</span>
+                        <span>Withdrawal History</span>
+                    </button>
                 </div>
 
                 <div id="user-deposits-history-list" class="space-y-2 font-mono text-xs max-h-56 overflow-y-auto pr-1">
-                    <div class="text-center text-gray-400 text-[11px] py-3">No deposit history found yet.</div>
+                    <div class="text-center text-gray-400 text-[11px] py-3 bg-slate-950/50 rounded-xl border border-slate-800/70">No deposit history found yet.</div>
                 </div>
 
                 <div id="user-withdrawals-history-list" class="space-y-2 font-mono text-xs max-h-56 overflow-y-auto pr-1 hidden">
-                    <div class="text-center text-gray-400 text-[11px] py-3">No withdrawal history found yet.</div>
+                    <div class="text-center text-gray-400 text-[11px] py-3 bg-slate-950/50 rounded-xl border border-slate-800/70">No withdrawal history found yet.</div>
                 </div>
             </div>
-        </div>
-
+        </div> 
+        
         <!-- TAB: PLANS -->
         <div id="tab-plans" class="tab-pane hidden space-y-4">
             <div class="space-y-1">
@@ -2987,14 +2994,18 @@
         const depList = document.getElementById('user-deposits-history-list');
         const wdList = document.getElementById('user-withdrawals-history-list');
 
+        const activeDepositClass = "w-full py-2.5 px-3 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 shadow-lg shadow-indigo-600/30 border border-blue-400/30 flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap";
+        const activeWithdrawClass = "w-full py-2.5 px-3 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-emerald-600 via-teal-600 to-green-600 shadow-lg shadow-emerald-600/30 border border-emerald-400/30 flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap";
+        const inactiveClass = "w-full py-2.5 px-3 rounded-xl font-bold text-xs text-gray-300 bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap";
+
         if (activeHistoryTab === 'deposits') {
-            if (depBtn) depBtn.className = "bg-blue-600/30 text-blue-300 border border-blue-500/40 px-2.5 py-1 rounded-lg cursor-pointer";
-            if (wdBtn) wdBtn.className = "bg-slate-900 text-gray-400 border border-slate-800 px-2.5 py-1 rounded-lg cursor-pointer";
+            if (depBtn) depBtn.className = activeDepositClass;
+            if (wdBtn) wdBtn.className = inactiveClass;
             if (depList) depList.classList.remove('hidden');
             if (wdList) wdList.classList.add('hidden');
         } else {
-            if (wdBtn) wdBtn.className = "bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 px-2.5 py-1 rounded-lg cursor-pointer";
-            if (depBtn) depBtn.className = "bg-slate-900 text-gray-400 border border-slate-800 px-2.5 py-1 rounded-lg cursor-pointer";
+            if (wdBtn) wdBtn.className = activeWithdrawClass;
+            if (depBtn) depBtn.className = inactiveClass;
             if (wdList) wdList.classList.remove('hidden');
             if (depList) depList.classList.add('hidden');
         }
