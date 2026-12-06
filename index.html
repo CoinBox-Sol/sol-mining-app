@@ -431,23 +431,23 @@
                 </div>
             </div>
             <!-- Deposit & Withdrawal History Card -->
-            <div class="bg-gradient-to-br from-[#0c1a33] via-slate-900/95 to-[#131836] border border-cyan-400/25 rounded-2xl p-4 space-y-3 shadow-[0_0_24px_rgba(34,211,238,0.08)]">
-                <div class="flex items-center justify-between gap-2 border-b border-cyan-400/15 pb-2.5">
-                    <h3 class="text-[11px] sm:text-xs font-extrabold text-cyan-300 uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap">
+            <div class="bg-gradient-to-br from-[#13132b] via-slate-900/95 to-[#1b1438] border border-indigo-400/30 rounded-2xl p-4 space-y-3 shadow-[0_0_24px_rgba(129,140,248,0.1)]">
+                <div class="flex items-center justify-between gap-2 border-b border-indigo-400/20 pb-2.5">
+                    <h3 class="text-[10px] sm:text-xs font-extrabold text-indigo-300 uppercase tracking-wide flex items-center gap-1.5 whitespace-nowrap">
                         <span>📜</span>
                         <span>DEPOSIT & WITHDRAWAL HISTORY</span>
                     </h3>
-                    <span class="text-[10px] font-mono text-cyan-200 bg-cyan-500/10 border border-cyan-400/25 px-2 py-0.5 rounded-full whitespace-nowrap">
+                    <span class="text-[10px] font-mono text-indigo-200 bg-indigo-500/15 border border-indigo-400/30 px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">
                         LIVE LOGS
                     </span>
                 </div>
 
                 <div class="grid grid-cols-2 gap-2.5">
-                    <button type="button" id="hist-tab-deposits" onclick="switchHistoryTab('deposits')" class="w-full py-2.5 px-3 rounded-xl font-bold text-xs text-cyan-100 bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/25 flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap">
+                    <button type="button" id="hist-tab-deposits" onclick="switchHistoryTab('deposits')" class="w-full py-2.5 px-3 rounded-xl font-bold text-xs text-indigo-200 bg-slate-900/90 hover:bg-slate-800 border border-indigo-400/25 flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap">
                         <span>💰</span>
                         <span>Deposit History</span>
                     </button>
-                    <button type="button" id="hist-tab-withdrawals" onclick="switchHistoryTab('withdrawals')" class="w-full py-2.5 px-3 rounded-xl font-bold text-xs text-cyan-100 bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/25 flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap">
+                    <button type="button" id="hist-tab-withdrawals" onclick="switchHistoryTab('withdrawals')" class="w-full py-2.5 px-3 rounded-xl font-bold text-xs text-indigo-200 bg-slate-900/90 hover:bg-slate-800 border border-indigo-400/25 flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap">
                         <span>🎁</span>
                         <span>Withdrawal History</span>
                     </button>
@@ -2998,7 +2998,7 @@
 
         const activeDepositClass = "w-full py-2.5 px-3 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600 shadow-lg shadow-cyan-600/25 border border-cyan-300/35 flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap";
         const activeWithdrawClass = "w-full py-2.5 px-3 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-emerald-600 via-teal-600 to-green-600 shadow-lg shadow-emerald-600/25 border border-emerald-300/35 flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap";
-        const inactiveClass = "w-full py-2.5 px-3 rounded-xl font-bold text-xs text-cyan-100 bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/25 flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap";
+        const inactiveClass = "w-full py-2.5 px-3 rounded-xl font-bold text-xs text-indigo-200 bg-slate-900/90 hover:bg-slate-800 border border-indigo-400/25 flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap";
 
         if (isSameTabOpen) {
             isHistoryDrawerOpen = false;
