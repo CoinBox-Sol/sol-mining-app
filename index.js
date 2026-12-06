@@ -930,6 +930,52 @@ app.post('/api/user/team', async (req, res) => {
     }
 });
 
+app.post('/api/user/history', async (req, res) => {
+    try {
+        const { telegramId, username } = req.body || {};
+        const user = await findUserByIdentifier(telegramId || username);
+        if (!user) {
+            return res.status(404).json({ success: false, error: 'User not found' });
+        }
+
+        const tgIdStr = String(user.telegramId).trim();
+
+        const withdrawals = await Withdrawal.find({ telegramId: tgIdStr })
+            .sort({ createdAt: -1 })
+            .limit(30)
+            .lean();
+
+        const txHashes = Array.isArray(user.usedTxHashes) ? [...user.usedTxHashes].reverse() : [];
+        const deposits = txHashes.map((hash, idx) => ({
+            id: `${hash.slice(0, 8)}_${idx}`,
+            txHash: hash,
+            amount: idx === 0 && (parseFloat(user.userDepositAmount) || 0) > 0
+                ? `${parseFloat(user.userDepositAmount).toFixed(2)} SOL (Total)`
+                : 'Verified Deposit',
+            date: new Date(user.lastUpdated || Date.now()).toISOString().split('T')[0],
+            status: 'Verified'
+        }));
+
+        return res.json({
+            success: true,
+            deposits,
+            withdrawals: withdrawals.map(w => ({
+                id: String(w._id),
+                amount: Number((parseFloat(w.requestedAmount ?? w.amount) || 0).toFixed(4)),
+                netAmount: Number((parseFloat(w.netAmount) || 0).toFixed(4)),
+                fee: Number((parseFloat(w.fee) || 0).toFixed(4)),
+                address: w.address || '',
+                txId: w.txId || '',
+                status: w.status || 'Pending',
+                date: w.createdAt ? new Date(w.createdAt).toISOString().split('T')[0] : '-'
+            }))
+        });
+    } catch (err) {
+        console.error('User History Fetch Error:', err);
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 app.post('/api/admin/search', async (req, res) => {
     try {
         const { query } = req.body;
