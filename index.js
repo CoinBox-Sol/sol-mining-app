@@ -72,6 +72,7 @@ const userSchema = new mongoose.Schema({
 
     userStrongestDone: { type: Number, default: 0.0 },
     userOtherDone: { type: Number, default: 0.0 },
+    adminRankOverride: { type: Boolean, default: false },
 
     profileName: { type: String, default: '' },
     profileMobile: { type: String, default: '' },
@@ -390,11 +391,13 @@ async function recalculateUserLegs(user) {
         const directs = levelsMap[1] || [];
 
         if (!directs || directs.length === 0) {
-            user.userStrongestDone = 0.0;
-            user.userOtherDone = 0.0;
             user.activeDirectsCount = 0;
             user.directReferralBonus = 0.0;
             user.teamReferralBonus = 0.0;
+            if (!user.adminRankOverride) {
+                user.userStrongestDone = 0.0;
+                user.userOtherDone = 0.0;
+            }
             updateUserRankFromLegs(user);
             return;
         }
@@ -404,15 +407,17 @@ async function recalculateUserLegs(user) {
 
         await syncReferralBonusesForUpline(user, allUsers);
 
-        const branchVolumes = directs.map(d => {
-            const directDoc = allUsers.find(u => String(u.telegramId).trim() === String(d.telegramId).trim());
-            if (!directDoc) return parseFloat(d.depositAmount) || 0;
-            return computeLegVolumeForBranch(allUsers, directDoc);
-        });
+        if (!user.adminRankOverride) {
+            const branchVolumes = directs.map(d => {
+                const directDoc = allUsers.find(u => String(u.telegramId).trim() === String(d.telegramId).trim());
+                if (!directDoc) return parseFloat(d.depositAmount) || 0;
+                return computeLegVolumeForBranch(allUsers, directDoc);
+            });
 
-        branchVolumes.sort((a, b) => b - a);
-        user.userStrongestDone = branchVolumes[0] || 0.0;
-        user.userOtherDone = branchVolumes.slice(1).reduce((acc, val) => acc + val, 0.0);
+            branchVolumes.sort((a, b) => b - a);
+            user.userStrongestDone = branchVolumes[0] || 0.0;
+            user.userOtherDone = branchVolumes.slice(1).reduce((acc, val) => acc + val, 0.0);
+        }
 
         updateUserRankFromLegs(user);
     } catch (err) {
@@ -994,16 +999,6 @@ app.post('/api/admin/search', async (req, res) => {
         }
 
         let userRank = user.highestAchievedRank || 'NO RANK';
-        if (userRank !== 'NO RANK') {
-            let requiredStrongest = 12;
-            let requiredOther = 18;
-
-            if (user.userStrongestDone < requiredStrongest || user.userOtherDone < requiredOther) {
-                userRank = 'NO RANK';
-                user.highestAchievedRank = 'NO RANK';
-                await user.save();
-            }
-        }
 
         const cleanUsername = String(user.username || '').replace(/^@+/, '').trim();
 
@@ -1210,15 +1205,45 @@ app.post('/api/admin/block', async (req, res) => {
 
 app.post('/api/admin/rank', async (req, res) => {
     try {
-        const { telegramId, username, rank } = req.body;
-        let query = telegramId ? { telegramId: String(telegramId).trim() } : { username: (username || '').replace(/^@+/, '').trim() };
+        const { telegramId, username, rank, strongest, other } = req.body || {};
+        const query = telegramId
+            ? { telegramId: String(telegramId).trim() }
+            : { username: String(username || '').replace(/^@+/, '').trim() };
 
-        let user = await User.findOne(query);
+        const user = await User.findOne(query);
         if (!user) return res.status(404).json({ success: false, error: 'User not found' });
 
-        user.highestAchievedRank = rank || 'NO RANK';
+        const cleanRank = String(rank || 'NO RANK').trim().toUpperCase();
+        if (cleanRank === 'NO RANK' || cleanRank === 'NONE' || cleanRank === 'RESET') {
+            user.adminRankOverride = false;
+            user.userStrongestDone = 0;
+            user.userOtherDone = 0;
+            await recalculateUserLegs(user);
+        } else {
+            const tier = RANK_TIERS.find(r => r.name.toUpperCase() === cleanRank);
+            user.adminRankOverride = true;
+            user.highestAchievedRank = tier ? tier.name : cleanRank;
+            if (strongest !== undefined && strongest !== null && strongest !== '') {
+                user.userStrongestDone = parseFloat(strongest) || 0;
+            } else if (tier) {
+                user.userStrongestDone = tier.strongestNeed;
+            }
+            if (other !== undefined && other !== null && other !== '') {
+                user.userOtherDone = parseFloat(other) || 0;
+            } else if (tier) {
+                user.userOtherDone = tier.otherNeed;
+            }
+            if (tier) {
+                user.rankRoyaltyBonus = tier.royalty;
+            }
+        }
+
+        user.lastUpdated = new Date();
         await user.save();
-        res.json({ success: true, message: 'Rank updated successfully' });
+        res.json({
+            success: true,
+            message: `Rank set to ${user.highestAchievedRank} (Strongest: ${user.userStrongestDone} SOL, Other: ${user.userOtherDone} SOL)`
+        });
     } catch (err) {
         console.error('Admin Rank Error:', err);
         res.status(500).json({ success: false, error: err.message });
@@ -1274,7 +1299,8 @@ app.post('/api/admin/set-fields', async (req, res) => {
             'activeDirectsCount',
             'userStrongestDone',
             'userOtherDone',
-            'highestAchievedRank'
+            'highestAchievedRank',
+            'adminRankOverride'
         ];
 
         const nowMs = Date.now();
@@ -1282,6 +1308,14 @@ app.post('/api/admin/set-fields', async (req, res) => {
             if (fields[key] !== undefined) {
                 user[key] = fields[key];
             }
+        }
+        
+        if (
+            fields.userStrongestDone !== undefined ||
+            fields.userOtherDone !== undefined ||
+            (fields.highestAchievedRank !== undefined && fields.highestAchievedRank !== 'NO RANK')
+        ) {
+            user.adminRankOverride = true;
         }
 
         if (fields.userDepositAmount !== undefined) {
