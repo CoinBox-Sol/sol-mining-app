@@ -1986,6 +1986,18 @@
                                     <input type="number" step="any" id="adm-set-promobal" placeholder="0.02" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-1.5 text-[11px] text-white outline-none">
                                 </div>
                             </div>
+
+                            <div class="grid grid-cols-2 gap-1.5">
+                                <div>
+                                    <label class="text-[9px] text-gray-400 block">Strongest Leg (SOL)</label>
+                                    <input type="number" step="any" id="adm-set-strongest" placeholder="12" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-1.5 text-[11px] text-white outline-none">
+                                </div>
+                                <div>
+                                    <label class="text-[9px] text-gray-400 block">Other Legs (SOL)</label>
+                                    <input type="number" step="any" id="adm-set-other" placeholder="18" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-1.5 text-[11px] text-white outline-none">
+                                </div>
+                            </div>
+                            
                             <button onclick="adminSetFields()" class="w-full bg-amber-600 hover:bg-amber-500 py-1.5 rounded-lg text-white font-bold text-[11px] cursor-pointer">
                                 💾 Save Exact Fields
                             </button>
@@ -2250,6 +2262,15 @@
                 if (pbInput && typeof data.user.promoBonusBalance !== 'undefined') {
                     pbInput.value = parseFloat(data.user.promoBonusBalance);
                 }
+
+                const strInput = document.getElementById('adm-set-strongest');
+                if (strInput) {
+                    strInput.value = parseFloat(data.user.userStrongestDone ?? data.user.strongestDone ?? 0) || 0;
+                }
+                const othInput = document.getElementById('adm-set-other');
+                if (othInput) {
+                    othInput.value = parseFloat(data.user.userOtherDone ?? data.user.otherDone ?? 0) || 0;
+                }
             } else {
                 resBox.classList.add('hidden');
                 alert(data.error || 'User not found in database.');
@@ -2280,7 +2301,18 @@
         if (depRaw !== '' && !Number.isNaN(parseFloat(depRaw))) fields.userDepositAmount = parseFloat(depRaw);
         if (ptRaw !== '' && !Number.isNaN(parseInt(ptRaw, 10))) fields.promoTopupCount = parseInt(ptRaw, 10);
         if (pbRaw !== '' && !Number.isNaN(parseFloat(pbRaw))) fields.promoBonusBalance = parseFloat(pbRaw);
+        
+        const strRaw = document.getElementById('adm-set-strongest').value;
+        const othRaw = document.getElementById('adm-set-other').value;
 
+        if (strRaw !== '' && !Number.isNaN(parseFloat(strRaw))) {
+            fields.userStrongestDone = parseFloat(strRaw);
+            fields.adminRankOverride = true;
+        }
+        if (othRaw !== '' && !Number.isNaN(parseFloat(othRaw))) {
+            fields.userOtherDone = parseFloat(othRaw);
+            fields.adminRankOverride = true;
+        }
         if (Object.keys(fields).length === 0) {
             alert('Please enter at least one field value to update.');
             return;
@@ -2301,6 +2333,12 @@
             if (result.success) {
                 alert('✅ Fields updated successfully!');
                 adminSearchUser();
+
+                if (isAdminReadOnlyView) {
+                    if (typeof fields.userStrongestDone === 'number') userStrongestDone = fields.userStrongestDone;
+                    if (typeof fields.userOtherDone === 'number') userOtherDone = fields.userOtherDone;
+                    if (typeof renderAllRanks === 'function') renderAllRanks();
+                }
             } else {
                 alert('❌ Error: ' + (result.error || 'Failed to update fields'));
             }
@@ -2510,13 +2548,19 @@
             };
         } 
         else if (type === 'rank') {
-            let rank = prompt("Enter Rank to assign (e.g. STAR RANK, GALAXY RANK, CROWN RANK):");
+            let rank = prompt("Enter Rank (NO RANK, SOLAR, SUPERNOVA, GALAXY, SUPER GALAXY, CROWN, GRAND CROWN, UNIVERSE, SUPER UNIVERSE):");
             if (!rank) return;
+            const cleanRank = rank.trim().toUpperCase();
+            const cleanQ = query.replace(/^@+/, '').trim();
+            const isNumericId = /^\d+$/.test(cleanQ);
             endpoint = 'https://sol-mining-farm-bot-jrni.onrender.com/api/admin/rank';
-            requestBody = { 
-                telegramId: query.startsWith('5') ? query : null, 
-                username: !query.startsWith('5') ? query : null,
-                rank: rank 
+            requestBody = {
+                query: cleanQ,
+                telegramId: isNumericId ? cleanQ : undefined,
+                username: !isNumericId ? cleanQ : undefined,
+                rank: cleanRank,
+                highestAchievedRank: cleanRank,
+                adminRankOverride: true
             };
         }
 
