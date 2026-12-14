@@ -122,6 +122,82 @@ function getPlanTierByDeposit(depositAmt) {
     return 'NONE';
 }
 
+function getUserMaxCapAmount(userDoc) {
+    const dep = Math.max(0, parseFloat(userDoc?.userDepositAmount) || 0);
+    if (dep <= 0) return 0;
+    const directs = Math.max(0, parseInt(userDoc?.activeDirectsCount, 10) || 0);
+    const multiplier = directs >= 1 ? 5.0 : 2.5;
+    return Number((dep * multiplier).toFixed(6));
+}
+
+function getSumOfBonuses(userDoc) {
+    const selfB = Math.max(0, parseFloat(userDoc?.totalSelfFarmingClaimed) || 0);
+    const directB = Math.max(0, parseFloat(userDoc?.directReferralBonus) || 0);
+    const teamB = Math.max(0, parseFloat(userDoc?.teamReferralBonus) || 0);
+    const overrideB = Math.max(0, parseFloat(userDoc?.teamOverrideBonus) || 0);
+    const rankB = Math.max(0, parseFloat(userDoc?.rankRoyaltyBonus) || 0);
+    return Number((selfB + directB + teamB + overrideB + rankB).toFixed(6));
+}
+
+function getRemainingEarningCap(userDoc) {
+    const maxCap = getUserMaxCapAmount(userDoc);
+    if (maxCap <= 0) return 0;
+    const currentEarned = Math.max(getSumOfBonuses(userDoc), parseFloat(userDoc?.totalEarnedAmount) || 0);
+    return Math.max(0, Number((maxCap - currentEarned).toFixed(6)));
+}
+
+function enforceUserEarningCap(userDoc, options = {}) {
+    const { clampExisting = false } = options;
+    const maxCap = getUserMaxCapAmount(userDoc);
+    const bonusSum = getSumOfBonuses(userDoc);
+
+    if (maxCap <= 0) {
+        if (clampExisting) {
+            userDoc.totalEarnedAmount = 0;
+            userDoc.minedSolBalance = 0;
+        }
+        return;
+    }
+
+    if (bonusSum > maxCap) {
+        const excess = Number((bonusSum - maxCap).toFixed(6));
+        let remCut = excess;
+
+        const cutField = (fieldName) => {
+            if (remCut <= 0) return;
+            const cur = Math.max(0, parseFloat(userDoc[fieldName]) || 0);
+            const cut = Math.min(cur, remCut);
+            userDoc[fieldName] = Number((cur - cut).toFixed(6));
+            remCut = Number((remCut - cut).toFixed(6));
+        };
+
+        cutField('rankRoyaltyBonus');
+        cutField('teamOverrideBonus');
+        cutField('teamReferralBonus');
+        cutField('directReferralBonus');
+        cutField('totalSelfFarmingClaimed');
+
+        const curAvail = Math.max(0, parseFloat(userDoc.availableSolBalance) || 0);
+        userDoc.availableSolBalance = Math.max(0, Number((curAvail - excess).toFixed(6)));
+    }
+
+    const finalBonusSum = getSumOfBonuses(userDoc);
+    const existingEarned = Math.max(0, parseFloat(userDoc.totalEarnedAmount) || 0);
+
+    if (clampExisting) {
+        userDoc.totalEarnedAmount = Number(Math.min(maxCap, Math.max(finalBonusSum, existingEarned)).toFixed(6));
+    } else {
+        userDoc.totalEarnedAmount = Number(Math.min(maxCap, Math.max(finalBonusSum, existingEarned)).toFixed(6));
+    }
+
+    const remaining = Math.max(0, Number((maxCap - userDoc.totalEarnedAmount).toFixed(6)));
+    if (remaining <= 0) {
+        userDoc.minedSolBalance = 0;
+    } else {
+        const curMined = Math.max(0, parseFloat(userDoc.minedSolBalance) || 0);
+        userDoc.minedSolBalance = Math.min(curMined, remaining);
+    }
+}
 function getSolReceivedForWallet(tx, targetWallet) {
     if (!tx || !tx.meta || tx.meta.err) return 0;
 
@@ -342,6 +418,7 @@ async function syncReferralBonusesForUpline(uplineDoc, allUsers) {
     if (!hasSelfTopup) {
         uplineDoc.directReferralBonus = 0;
         uplineDoc.teamReferralBonus = 0;
+        enforceUserEarningCap(uplineDoc);
         return;
     }
     const rootSet = getUserIdentifiersSet(uplineDoc);
@@ -349,34 +426,50 @@ async function syncReferralBonusesForUpline(uplineDoc, allUsers) {
 
     const l1Members = levelsMap[1] || [];
     const l1TotalDeposit = l1Members.reduce((sum, m) => sum + (parseFloat(m.depositAmount) || 0), 0);
-    const nextDirectBonus = Number((l1TotalDeposit * 0.05).toFixed(6));
+    const rawDirectBonus = Number((l1TotalDeposit * 0.05).toFixed(6));
 
     const activeDirects = l1Members.filter(m => (parseFloat(m.depositAmount) || 0) > 0).length;
-    let nextTeamBonus = 0;
+    let rawTeamBonus = 0;
 
     for (let lvl = 2; lvl <= 5; lvl++) {
         const reqDirects = lvl - 1;
         const rate = TEAM_REFERRAL_RATES[lvl] || 0;
         if (activeDirects >= reqDirects && rate > 0) {
             const lvlDeposit = (levelsMap[lvl] || []).reduce((sum, m) => sum + (parseFloat(m.depositAmount) || 0), 0);
-            nextTeamBonus += lvlDeposit * rate;
+            rawTeamBonus += lvlDeposit * rate;
         }
     }
-    nextTeamBonus = Number(nextTeamBonus.toFixed(6));
+    rawTeamBonus = Number(rawTeamBonus.toFixed(6));
 
-    const prevDirect = parseFloat(uplineDoc.directReferralBonus) || 0;
-    const prevTeam = parseFloat(uplineDoc.teamReferralBonus) || 0;
+    const prevDirect = Math.max(0, parseFloat(uplineDoc.directReferralBonus) || 0);
+    const prevTeam = Math.max(0, parseFloat(uplineDoc.teamReferralBonus) || 0);
 
-    const directDiff = Math.max(0, Number((nextDirectBonus - prevDirect).toFixed(6)));
-    const teamDiff = Math.max(0, Number((nextTeamBonus - prevTeam).toFixed(6)));
-    const totalCredit = Number((directDiff + teamDiff).toFixed(6));
+    const directDiff = Math.max(0, Number((rawDirectBonus - prevDirect).toFixed(6)));
+    const teamDiff = Math.max(0, Number((rawTeamBonus - prevTeam).toFixed(6)));
+    const totalRequestedCredit = Number((directDiff + teamDiff).toFixed(6));
 
-    uplineDoc.directReferralBonus = nextDirectBonus;
-    uplineDoc.teamReferralBonus = nextTeamBonus;
-
-    if (totalCredit > 0 && !uplineDoc.isBlocked) {
-        uplineDoc.availableSolBalance = Number(((parseFloat(uplineDoc.availableSolBalance) || 0) + totalCredit).toFixed(6));
+    if (totalRequestedCredit <= 0 || uplineDoc.isBlocked) {
+        enforceUserEarningCap(uplineDoc);
+        return;
     }
+
+    const remainingCap = getRemainingEarningCap(uplineDoc);
+    if (remainingCap <= 0) {
+        enforceUserEarningCap(uplineDoc);
+        return;
+    }
+
+    const allowedCredit = Math.min(totalRequestedCredit, remainingCap);
+    const ratio = allowedCredit / totalRequestedCredit;
+    const allowedDirectAdd = Number((directDiff * ratio).toFixed(6));
+    const allowedTeamAdd = Number((allowedCredit - allowedDirectAdd).toFixed(6));
+
+    uplineDoc.directReferralBonus = Number((prevDirect + allowedDirectAdd).toFixed(6));
+    uplineDoc.teamReferralBonus = Number((prevTeam + allowedTeamAdd).toFixed(6));
+    uplineDoc.availableSolBalance = Number(((parseFloat(uplineDoc.availableSolBalance) || 0) + allowedCredit).toFixed(6));
+    uplineDoc.totalEarnedAmount = Number(((parseFloat(uplineDoc.totalEarnedAmount) || 0) + allowedCredit).toFixed(6));
+
+    enforceUserEarningCap(uplineDoc);
 }
 
 async function recalculateUserLegs(user) {
@@ -504,10 +597,15 @@ async function distributeTeamOverrideBonus(claimerUser, claimedAmount) {
             (uplineDoc.activePlanTier && uplineDoc.activePlanTier !== 'NONE');
 
         if (cfg && !uplineDoc.isBlocked && uplineHasSelfTopup && directBusiness >= cfg.reqDirect) {
-            const overrideAmt = amount * cfg.rate;
-            if (overrideAmt > 0) {
-                uplineDoc.teamOverrideBonus = (parseFloat(uplineDoc.teamOverrideBonus) || 0) + overrideAmt;
-                uplineDoc.availableSolBalance = (parseFloat(uplineDoc.availableSolBalance) || 0) + overrideAmt;
+            const rawOverrideAmt = amount * cfg.rate;
+            const remainingCap = getRemainingEarningCap(uplineDoc);
+            const allowedOverrideAmt = Math.max(0, Math.min(rawOverrideAmt, remainingCap));
+
+            if (allowedOverrideAmt > 0) {
+                uplineDoc.teamOverrideBonus = Number(((parseFloat(uplineDoc.teamOverrideBonus) || 0) + allowedOverrideAmt).toFixed(6));
+                uplineDoc.availableSolBalance = Number(((parseFloat(uplineDoc.availableSolBalance) || 0) + allowedOverrideAmt).toFixed(6));
+                uplineDoc.totalEarnedAmount = Number(((parseFloat(uplineDoc.totalEarnedAmount) || 0) + allowedOverrideAmt).toFixed(6));
+                enforceUserEarningCap(uplineDoc);
                 uplineDoc.lastUpdated = new Date();
                 await uplineDoc.save();
             }
@@ -650,15 +748,21 @@ app.post('/api/user/claim', async (req, res) => {
 
         const totalServerMined = Math.max(0, (parseFloat(user.minedSolBalance) || 0) + accruedSinceLastTick);
         const reqAmt = Math.max(0, parseFloat(claimedAmount) || 0);
-        const finalClaim = totalServerMined > 0 ? totalServerMined : reqAmt;
+        const remainingCap = getRemainingEarningCap(user);
+        const rawClaim = totalServerMined > 0 ? totalServerMined : reqAmt;
+        const finalClaim = Math.max(0, Math.min(rawClaim, remainingCap));
 
         if (finalClaim > 0) {
-            user.availableSolBalance = (user.availableSolBalance || 0) + finalClaim;
-            user.totalSelfFarmingClaimed = (user.totalSelfFarmingClaimed || 0) + finalClaim;
+            user.availableSolBalance = Number(((parseFloat(user.availableSolBalance) || 0) + finalClaim).toFixed(6));
+            user.totalSelfFarmingClaimed = Number(((parseFloat(user.totalSelfFarmingClaimed) || 0) + finalClaim).toFixed(6));
+            user.totalEarnedAmount = Number(((parseFloat(user.totalEarnedAmount) || 0) + finalClaim).toFixed(6));
+            enforceUserEarningCap(user);
             await distributeTeamOverrideBonus(user, finalClaim);
+        } else {
+            enforceUserEarningCap(user);
         }
         user.minedSolBalance = 0;
-        user.miningSpeedPerSec = speedPerSec;
+        user.miningSpeedPerSec = getRemainingEarningCap(user) > 0 ? speedPerSec : 0;
         user.lastMiningTickAt = nowMs;
         user.lastUpdated = new Date(nowMs);
         await user.save();
@@ -792,21 +896,32 @@ app.post('/api/user/sync', async (req, res) => {
         const accruedSinceLastTick = (currentDeposit > 0 && speedPerSec > 0) ? (speedPerSec * elapsedSec) : 0;
 
         if (isExplicitClaim) {
-            const totalToClaim = Math.max(0, (parseFloat(user.minedSolBalance) || 0) + accruedSinceLastTick);
-            user.totalSelfFarmingClaimed = (parseFloat(user.totalSelfFarmingClaimed) || 0) + totalToClaim;
-            user.availableSolBalance = (parseFloat(user.availableSolBalance) || 0) + totalToClaim;
+            const rawToClaim = Math.max(0, (parseFloat(user.minedSolBalance) || 0) + accruedSinceLastTick);
+            const remainingCap = getRemainingEarningCap(user);
+            const totalToClaim = Math.max(0, Math.min(rawToClaim, remainingCap));
+
+            if (totalToClaim > 0) {
+                user.totalSelfFarmingClaimed = Number(((parseFloat(user.totalSelfFarmingClaimed) || 0) + totalToClaim).toFixed(6));
+                user.availableSolBalance = Number(((parseFloat(user.availableSolBalance) || 0) + totalToClaim).toFixed(6));
+                user.totalEarnedAmount = Number(((parseFloat(user.totalEarnedAmount) || 0) + totalToClaim).toFixed(6));
+                enforceUserEarningCap(user);
+                await distributeTeamOverrideBonus(user, totalToClaim);
+            } else {
+                enforceUserEarningCap(user);
+            }
             user.minedSolBalance = 0;
             user.lastMiningTickAt = nowMs;
-            if (totalToClaim > 0) {
-                await distributeTeamOverrideBonus(user, totalToClaim);
-            }
         } else {
             const baseMined = Math.max(0, parseFloat(user.minedSolBalance) || 0);
-            user.minedSolBalance = currentDeposit > 0 ? (baseMined + accruedSinceLastTick) : 0;
+            const remainingCap = getRemainingEarningCap(user);
+            const nextMined = currentDeposit > 0 ? Math.min(remainingCap, baseMined + accruedSinceLastTick) : 0;
+            user.minedSolBalance = Number(Math.max(0, nextMined).toFixed(8));
+            enforceUserEarningCap(user);
             user.lastMiningTickAt = nowMs;
         }
 
         user.lastUpdated = new Date(nowMs);
+        enforceUserEarningCap(user, { clampExisting: true });
         await user.save();
 
         if (sponsorAssignedNow && user.sponsor && user.sponsor !== 'None') {
