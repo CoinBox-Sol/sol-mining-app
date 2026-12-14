@@ -86,6 +86,7 @@ const userSchema = new mongoose.Schema({
     lastWithdrawalAt: { type: Date, default: null },
     activeWithdrawalLock: { type: Boolean, default: false },
     lastMiningTickAt: { type: Number, default: Date.now },
+    lastRoyaltyCreditedAt: { type: Date, default: null },
     lastUpdated: { type: Date, default: Date.now }
 });
 
@@ -387,22 +388,67 @@ function computeLegVolumeForBranch(allUsers, branchRootDoc) {
     return Number(branchVolume.toFixed(4));
 }
 
+function getRankRoyaltyAmount(rankName) {
+    const clean = String(rankName || 'NO RANK').trim().toUpperCase();
+    const tier = RANK_TIERS.find(r => r.name.toUpperCase() === clean);
+    return tier ? (parseFloat(tier.royalty) || 0) : 0;
+}
+
 function updateUserRankFromLegs(user) {
     const strongest = parseFloat(user.userStrongestDone) || 0;
     const other = parseFloat(user.userOtherDone) || 0;
 
     let achievedRank = 'NO RANK';
-    let achievedRoyalty = 0.0;
 
     for (const r of RANK_TIERS) {
         if (strongest >= r.strongestNeed && other >= r.otherNeed) {
             achievedRank = r.name;
-            achievedRoyalty = r.royalty;
         }
     }
 
     user.highestAchievedRank = achievedRank;
-    user.rankRoyaltyBonus = achievedRoyalty;
+    if (achievedRank === 'NO RANK') {
+        user.lastRoyaltyCreditedAt = null;
+    }
+}
+
+function applyDailyRoyaltyIfDue(userDoc, nowMs = Date.now()) {
+    if (!userDoc || userDoc.isBlocked) return 0;
+
+    const currentMs = Number(nowMs) || Date.now();
+    const dailyRoyalty = getRankRoyaltyAmount(userDoc.highestAchievedRank);
+    if (dailyRoyalty <= 0) return 0;
+
+    const dep = Math.max(0, parseFloat(userDoc.userDepositAmount) || 0);
+    const hasActivePkg = dep > 0 && userDoc.activePlanTier && userDoc.activePlanTier !== 'NONE';
+    if (!hasActivePkg) return 0;
+
+    const twentyFourHoursMs = 24 * 60 * 60 * 1000;
+    const prevCreditedMs = userDoc.lastRoyaltyCreditedAt
+        ? new Date(userDoc.lastRoyaltyCreditedAt).getTime()
+        : 0;
+
+    if (prevCreditedMs > 0 && (currentMs - prevCreditedMs) < twentyFourHoursMs) {
+        return 0;
+    }
+
+    const remainingCap = getRemainingEarningCap(userDoc);
+    if (remainingCap <= 0) {
+        enforceUserEarningCap(userDoc);
+        return 0;
+    }
+
+    const allowedRoyalty = Math.max(0, Math.min(dailyRoyalty, remainingCap));
+
+    if (allowedRoyalty > 0) {
+        userDoc.rankRoyaltyBonus = Number(((parseFloat(userDoc.rankRoyaltyBonus) || 0) + allowedRoyalty).toFixed(6));
+        userDoc.availableSolBalance = Number(((parseFloat(userDoc.availableSolBalance) || 0) + allowedRoyalty).toFixed(6));
+        userDoc.totalEarnedAmount = Number(((parseFloat(userDoc.totalEarnedAmount) || 0) + allowedRoyalty).toFixed(6));
+        enforceUserEarningCap(userDoc);
+    }
+
+    userDoc.lastRoyaltyCreditedAt = new Date(currentMs);
+    return allowedRoyalty;
 }
 
 const TEAM_REFERRAL_RATES = {
@@ -883,6 +929,7 @@ app.post('/api/user/sync', async (req, res) => {
 
         const nowMs = Date.now();
         applyPromoAutoTopup(user, nowMs);
+        applyDailyRoyaltyIfDue(user, nowMs);
 
         const currentDeposit = Math.max(0, parseFloat(user.userDepositAmount) || 0);
         const planTier = getPlanTierByDeposit(currentDeposit);
@@ -1349,7 +1396,7 @@ app.post('/api/admin/rank', async (req, res) => {
                 user.userOtherDone = tier.otherNeed;
             }
             if (tier) {
-                user.rankRoyaltyBonus = tier.royalty;
+                applyDailyRoyaltyIfDue(user, Date.now());
             }
         }
 
@@ -1446,6 +1493,7 @@ app.post('/api/admin/set-fields', async (req, res) => {
         const promoAfterTopup = user.promoBonusBalance;
         await recalculateUserLegs(user);
         user.promoBonusBalance = promoAfterTopup;
+        applyDailyRoyaltyIfDue(user, nowMs);
 
         user.lastUpdated = new Date(nowMs);
         user.lastMiningTickAt = nowMs;
@@ -2063,6 +2111,28 @@ if (BOT_TOKEN) {
 } else {
     console.warn('TELEGRAM_BOT_TOKEN not set; bot /start listener not started');
 }
+
+setInterval(async () => {
+    try {
+        if (mongoose.connection.readyState !== 1) return;
+        const rankedUsers = await User.find({
+            isBlocked: { $ne: true },
+            highestAchievedRank: { $nin: [null, '', 'NO RANK'] },
+            userDepositAmount: { $gt: 0 }
+        });
+        const now = Date.now();
+        for (const u of rankedUsers) {
+            const beforeRoyalty = parseFloat(u.rankRoyaltyBonus) || 0;
+            applyDailyRoyaltyIfDue(u, now);
+            if ((parseFloat(u.rankRoyaltyBonus) || 0) !== beforeRoyalty || u.isModified('lastRoyaltyCreditedAt')) {
+                u.lastUpdated = new Date(now);
+                await u.save();
+            }
+        }
+    } catch (err) {
+        console.error('Daily Royalty Interval Error:', err.message);
+    }
+}, 60 * 60 * 1000);
 
 app.listen(PORT, () => {
     console.log('Server is running on port ' + PORT);
