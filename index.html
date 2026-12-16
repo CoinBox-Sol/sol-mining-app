@@ -2002,6 +2002,16 @@
                                 💾 Save Exact Fields
                             </button>
                         </div>
+                        
+                        <div class="border-t border-slate-800 pt-2.5 space-y-1.5">
+                            <div class="text-[10px] text-gray-400">Override Unlocked Level (0-25): <strong id="res-override-level" class="text-purple-400">0</strong></div>
+                            <div class="flex space-x-1.5">
+                                <input type="number" min="0" max="25" step="1" id="adm-override-level-input" placeholder="Level 0-25" class="w-24 bg-slate-950 border border-purple-500/40 rounded-lg p-1.5 text-[11px] text-white outline-none">
+                                <button onclick="adminSetOverrideLevel()" class="flex-1 bg-purple-600 hover:bg-purple-500 py-1.5 rounded-lg text-white font-bold text-[11px] cursor-pointer">
+                                    🔓 Unlock Override Level
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             `;
@@ -2271,6 +2281,11 @@
                 if (othInput) {
                     othInput.value = parseFloat(data.user.userOtherDone ?? data.user.otherDone ?? 0) || 0;
                 }
+                const ovLvlEl = document.getElementById('res-override-level');
+                const ovLvlVal = parseInt(data.user.adminOverrideUnlockedLevel, 10) || 0;
+                if (ovLvlEl) ovLvlEl.innerText = ovLvlVal;
+                const ovLvlInput = document.getElementById('adm-override-level-input');
+                if (ovLvlInput) ovLvlInput.value = ovLvlVal;
             } else {
                 resBox.classList.add('hidden');
                 alert(data.error || 'User not found in database.');
@@ -2347,6 +2362,45 @@
             alert('❌ Server connection error while updating fields.');
         }
     }
+
+    async function adminSetOverrideLevel() {
+        const query = document.getElementById('adm-search-user').value.trim();
+        const cleanQ = query.replace(/^@+/, '').trim();
+        const cached = window._lastSearchedAdminUser || {};
+        const tgId = cached.telegramId || (/^\d+$/.test(cleanQ) ? cleanQ : null);
+        const uname = cached.username || (!/^\d+$/.test(cleanQ) ? cleanQ : null);
+
+        if (!tgId && !uname) {
+            alert('Please search a user first.');
+            return;
+        }
+
+        const lvlInput = document.getElementById('adm-override-level-input');
+        const parsedLevel = Math.max(0, Math.min(25, parseInt(lvlInput ? lvlInput.value : '0', 10) || 0));
+
+        try {
+            const res = await fetch('https://sol-mining-farm-bot-jrni.onrender.com/api/admin/override-level', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    telegramId: tgId,
+                    username: uname,
+                    unlockedLevel: parsedLevel
+                })
+            });
+
+            const data = await res.json();
+            if (res.ok && data.success) {
+                alert(`✅ ${data.message}`);
+                adminSearchUser();
+            } else {
+                alert('❌ Error: ' + (data.error || 'Failed to update override level'));
+            }
+        } catch (err) {
+            console.error('Admin Override Level Error:', err);
+            alert('❌ Server connection error while updating override level.');
+        }
+    }    
     
     let isAdminReadOnlyView = false;
     let adminViewedUserId = null;
