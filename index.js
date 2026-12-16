@@ -1050,6 +1050,7 @@ app.post('/api/user/sync', async (req, res) => {
                 rankRoyaltyBonus: user.rankRoyaltyBonus || 0,
                 rank_royalty_bonus: user.rankRoyaltyBonus || 0,
                 highestAchievedRank: user.highestAchievedRank || 'NO RANK',
+                adminOverrideUnlockedLevel: Math.max(0, Math.min(25, parseInt(user.adminOverrideUnlockedLevel, 10) || 0)),
                 totalEarnedAmount: user.totalEarnedAmount || 0,
                 totalWithdrawn: user.totalWithdrawn || 0,
                 lastWithdrawalAt: user.lastWithdrawalAt || null,
