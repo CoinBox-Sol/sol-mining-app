@@ -65,6 +65,9 @@ const userSchema = new mongoose.Schema({
     teamReferralBonus: { type: Number, default: 0.0000 },
     teamOverrideBonus: { type: Number, default: 0.0000 },
     rankRoyaltyBonus: { type: Number, default: 0.0000 },
+    lapsedReferralBonus: { type: Number, default: 0.0000 },
+    lapsedOverrideBonus: { type: Number, default: 0.0000 },
+    lapsedRoyaltyBonus: { type: Number, default: 0.0000 },
     highestAchievedRank: { type: String, default: 'NO RANK' },
 
     levelVolumes: { type: [Number], default: Array(26).fill(0.0) },
@@ -194,6 +197,7 @@ function enforceUserEarningCap(userDoc, options = {}) {
     const remaining = Math.max(0, Number((maxCap - userDoc.totalEarnedAmount).toFixed(6)));
     if (remaining <= 0) {
         userDoc.minedSolBalance = 0;
+        userDoc.miningSpeedPerSec = 0;
     } else {
         const curMined = Math.max(0, parseFloat(userDoc.minedSolBalance) || 0);
         userDoc.minedSolBalance = Math.min(curMined, remaining);
@@ -434,11 +438,18 @@ function applyDailyRoyaltyIfDue(userDoc, nowMs = Date.now()) {
 
     const remainingCap = getRemainingEarningCap(userDoc);
     if (remainingCap <= 0) {
+        userDoc.lapsedRoyaltyBonus = Number(((parseFloat(userDoc.lapsedRoyaltyBonus) || 0) + dailyRoyalty).toFixed(6));
+        userDoc.lastRoyaltyCreditedAt = new Date(currentMs);
         enforceUserEarningCap(userDoc);
         return 0;
     }
 
     const allowedRoyalty = Math.max(0, Math.min(dailyRoyalty, remainingCap));
+    const lapsedNow = Math.max(0, Number((dailyRoyalty - allowedRoyalty).toFixed(6)));
+
+    if (lapsedNow > 0) {
+        userDoc.lapsedRoyaltyBonus = Number(((parseFloat(userDoc.lapsedRoyaltyBonus) || 0) + lapsedNow).toFixed(6));
+    }
 
     if (allowedRoyalty > 0) {
         userDoc.rankRoyaltyBonus = Number(((parseFloat(userDoc.rankRoyaltyBonus) || 0) + allowedRoyalty).toFixed(6));
@@ -487,31 +498,39 @@ async function syncReferralBonusesForUpline(uplineDoc, allUsers) {
     }
     rawTeamBonus = Number(rawTeamBonus.toFixed(6));
 
+    const alreadyLapsed = Math.max(0, parseFloat(uplineDoc.lapsedReferralBonus) || 0);
     const prevDirect = Math.max(0, parseFloat(uplineDoc.directReferralBonus) || 0);
     const prevTeam = Math.max(0, parseFloat(uplineDoc.teamReferralBonus) || 0);
 
-    const directDiff = Math.max(0, Number((rawDirectBonus - prevDirect).toFixed(6)));
-    const teamDiff = Math.max(0, Number((rawTeamBonus - prevTeam).toFixed(6)));
-    const totalRequestedCredit = Number((directDiff + teamDiff).toFixed(6));
+    const totalAccountedSoFar = Number((prevDirect + prevTeam + alreadyLapsed).toFixed(6));
+    const totalRawEligible = Number((rawDirectBonus + rawTeamBonus).toFixed(6));
+    const newUnaccountedBonus = Math.max(0, Number((totalRawEligible - totalAccountedSoFar).toFixed(6)));
 
-    if (totalRequestedCredit <= 0 || uplineDoc.isBlocked) {
+    if (newUnaccountedBonus <= 0 || uplineDoc.isBlocked) {
         enforceUserEarningCap(uplineDoc);
         return;
     }
+
+    const targetDirectTotal = Number((rawDirectBonus - alreadyLapsed).toFixed(6));
+    const directGap = Math.max(0, Number((targetDirectTotal - prevDirect).toFixed(6)));
 
     const remainingCap = getRemainingEarningCap(uplineDoc);
     if (remainingCap <= 0) {
+        uplineDoc.lapsedReferralBonus = Number((alreadyLapsed + newUnaccountedBonus).toFixed(6));
         enforceUserEarningCap(uplineDoc);
         return;
     }
 
-    const allowedCredit = Math.min(totalRequestedCredit, remainingCap);
-    const ratio = allowedCredit / totalRequestedCredit;
-    const allowedDirectAdd = Number((directDiff * ratio).toFixed(6));
+    const allowedCredit = Math.min(newUnaccountedBonus, remainingCap);
+    const lapsedNow = Math.max(0, Number((newUnaccountedBonus - allowedCredit).toFixed(6)));
+    const ratio = newUnaccountedBonus > 0 ? (allowedCredit / newUnaccountedBonus) : 0;
+
+    const allowedDirectAdd = Number((directGap * ratio).toFixed(6));
     const allowedTeamAdd = Number((allowedCredit - allowedDirectAdd).toFixed(6));
 
     uplineDoc.directReferralBonus = Number((prevDirect + allowedDirectAdd).toFixed(6));
     uplineDoc.teamReferralBonus = Number((prevTeam + allowedTeamAdd).toFixed(6));
+    uplineDoc.lapsedReferralBonus = Number((alreadyLapsed + lapsedNow).toFixed(6));
     uplineDoc.availableSolBalance = Number(((parseFloat(uplineDoc.availableSolBalance) || 0) + allowedCredit).toFixed(6));
     uplineDoc.totalEarnedAmount = Number(((parseFloat(uplineDoc.totalEarnedAmount) || 0) + allowedCredit).toFixed(6));
 
@@ -643,14 +662,23 @@ async function distributeTeamOverrideBonus(claimerUser, claimedAmount) {
             (uplineDoc.activePlanTier && uplineDoc.activePlanTier !== 'NONE');
 
         if (cfg && !uplineDoc.isBlocked && uplineHasSelfTopup && directBusiness >= cfg.reqDirect) {
-            const rawOverrideAmt = amount * cfg.rate;
+            const rawOverrideAmt = Number((amount * cfg.rate).toFixed(6));
             const remainingCap = getRemainingEarningCap(uplineDoc);
             const allowedOverrideAmt = Math.max(0, Math.min(rawOverrideAmt, remainingCap));
+            const lapsedOverrideAmt = Math.max(0, Number((rawOverrideAmt - allowedOverrideAmt).toFixed(6)));
+
+            if (lapsedOverrideAmt > 0) {
+                uplineDoc.lapsedOverrideBonus = Number(((parseFloat(uplineDoc.lapsedOverrideBonus) || 0) + lapsedOverrideAmt).toFixed(6));
+            }
 
             if (allowedOverrideAmt > 0) {
                 uplineDoc.teamOverrideBonus = Number(((parseFloat(uplineDoc.teamOverrideBonus) || 0) + allowedOverrideAmt).toFixed(6));
                 uplineDoc.availableSolBalance = Number(((parseFloat(uplineDoc.availableSolBalance) || 0) + allowedOverrideAmt).toFixed(6));
                 uplineDoc.totalEarnedAmount = Number(((parseFloat(uplineDoc.totalEarnedAmount) || 0) + allowedOverrideAmt).toFixed(6));
+                enforceUserEarningCap(uplineDoc);
+                uplineDoc.lastUpdated = new Date();
+                await uplineDoc.save();
+            } else if (lapsedOverrideAmt > 0) {
                 enforceUserEarningCap(uplineDoc);
                 uplineDoc.lastUpdated = new Date();
                 await uplineDoc.save();
