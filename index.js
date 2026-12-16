@@ -1000,6 +1000,11 @@ app.post('/api/user/sync', async (req, res) => {
 
         user.lastUpdated = new Date(nowMs);
         enforceUserEarningCap(user, { clampExisting: true });
+        const sumBonuses = getSumOfBonuses(user);
+        const maxCap = getUserMaxCapAmount(user);
+        user.totalEarnedAmount = maxCap > 0
+            ? Number(Math.min(maxCap, sumBonuses).toFixed(6))
+            : Number(sumBonuses.toFixed(6));
         await user.save();
 
         if (sponsorAssignedNow && user.sponsor && user.sponsor !== 'None') {
@@ -1767,7 +1772,6 @@ async function handleWithdrawalRequest(req, res) {
                 $inc: {
                     availableSolBalance: -parsedAmount,
                     totalWithdrawn: parsedAmount,
-                    totalEarnedAmount: parsedAmount
                 },
                 $set: {
                     lastWithdrawalAt: nowDate,
@@ -1808,7 +1812,6 @@ async function handleWithdrawalRequest(req, res) {
                     $inc: {
                         availableSolBalance: parsedAmount,
                         totalWithdrawn: -parsedAmount,
-                        totalEarnedAmount: -parsedAmount
                     },
                     $set: {
                         lastWithdrawalAt: prevLastWithdrawalAt
@@ -1897,7 +1900,6 @@ async function handleWithdrawalRequest(req, res) {
                     $inc: {
                         availableSolBalance: parsedAmount,
                         totalWithdrawn: -parsedAmount,
-                        totalEarnedAmount: -parsedAmount
                     },
                     $set: {
                         lastWithdrawalAt: prevLastWithdrawalAt
