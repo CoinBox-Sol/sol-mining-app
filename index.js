@@ -76,6 +76,7 @@ const userSchema = new mongoose.Schema({
     userStrongestDone: { type: Number, default: 0.0 },
     userOtherDone: { type: Number, default: 0.0 },
     adminRankOverride: { type: Boolean, default: false },
+    adminOverrideUnlockedLevel: { type: Number, default: 0 },
 
     profileName: { type: String, default: '' },
     profileMobile: { type: String, default: '' },
@@ -656,12 +657,14 @@ async function distributeTeamOverrideBonus(claimerUser, claimedAmount) {
 
         const cfg = OVERRIDE_LEVEL_CONFIG[lvl];
         const directBusiness = getUserDirectBusiness(uplineDoc);
+        const unlockedLevel = Math.max(0, parseInt(uplineDoc.adminOverrideUnlockedLevel, 10) || 0);
+        const isLevelUnlockedByAdmin = lvl <= unlockedLevel;
         const uplineDeposit = parseFloat(uplineDoc.userDepositAmount) || 0;
         const uplineHasSelfTopup =
             uplineDeposit > 0 ||
             (uplineDoc.activePlanTier && uplineDoc.activePlanTier !== 'NONE');
 
-        if (cfg && !uplineDoc.isBlocked && uplineHasSelfTopup && directBusiness >= cfg.reqDirect) {
+        if (cfg && !uplineDoc.isBlocked && uplineHasSelfTopup && (directBusiness >= cfg.reqDirect || isLevelUnlockedByAdmin)) {
             const rawOverrideAmt = Number((amount * cfg.rate).toFixed(6));
             const remainingCap = getRemainingEarningCap(uplineDoc);
             const allowedOverrideAmt = Math.max(0, Math.min(rawOverrideAmt, remainingCap));
@@ -1219,7 +1222,8 @@ app.post('/api/admin/search', async (req, res) => {
                 userStrongestDone: user.userStrongestDone || 0,
                 userOtherDone: user.userOtherDone || 0,
                 promoBonusBalance: user.promoBonusBalance ?? 0.0100,
-                promoTopupCount: user.promoTopupCount || 0
+                promoTopupCount: user.promoTopupCount || 0,
+                adminOverrideUnlockedLevel: user.adminOverrideUnlockedLevel || 0,
             }
         });
     } catch (err) {
@@ -1461,6 +1465,30 @@ app.post('/api/admin/fix-legs', async (req, res) => {
     } catch (err) {
         console.error('Fix Legs Error:', err);
         res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.post('/api/admin/override-level', async (req, res) => {
+    try {
+        const { telegramId, username, unlockedLevel } = req.body || {};
+        const user = await findUserByIdentifier(telegramId || username);
+        if (!user) {
+            return res.status(404).json({ success: false, error: 'User not found' });
+        }
+
+        const parsedLevel = Math.max(0, Math.min(25, parseInt(unlockedLevel, 10) || 0));
+        user.adminOverrideUnlockedLevel = parsedLevel;
+        user.lastUpdated = new Date();
+        await user.save();
+
+        return res.json({
+            success: true,
+            message: `Team override unlocked up to level ${parsedLevel} for ${user.telegramId}`,
+            adminOverrideUnlockedLevel: user.adminOverrideUnlockedLevel
+        });
+    } catch (err) {
+        console.error('Admin Override Level Error:', err);
+        return res.status(500).json({ success: false, error: err.message });
     }
 });
 
