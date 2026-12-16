@@ -3356,6 +3356,10 @@
                         userStrongestDone = parseFloat(data.user.userStrongestDone ?? data.user.strongestDone) || 0;
                         userOtherDone = parseFloat(data.user.userOtherDone ?? data.user.otherDone) || 0;
                         highestAchievedRank = data.user.highestAchievedRank || 'NO RANK';
+                        userOverrideUnlockedLevel = Math.max(0, Math.min(25, parseInt(data.user.adminOverrideUnlockedLevel ?? data.user.overrideUnlockedLevel ?? data.user.unlockedOverrideLevel ?? userOverrideUnlockedLevel ?? 0, 10) || 0));
+                        if (typeof renderLevels === 'function') {
+                            renderLevels();
+                        }
 
                         const bonusesTotal = Math.max(
                             0,
@@ -3497,6 +3501,10 @@
                             activePlanTier = d.user.activePlanTier || activePlanTier;
                             userDepositAmount = parseFloat(d.user.userDepositAmount) || userDepositAmount;
                             updateMiningSpeedForPlan(activePlanTier, userDepositAmount);
+                            userOverrideUnlockedLevel = Math.max(0, Math.min(25, parseInt(d.user.adminOverrideUnlockedLevel ?? d.user.overrideUnlockedLevel ?? d.user.unlockedOverrideLevel ?? userOverrideUnlockedLevel ?? 0, 10) || 0));
+                            if (typeof renderLevels === 'function') {
+                                renderLevels();
+                            }
                             if (typeof d.user.minedSolBalance !== 'undefined') {
                                 minedSolBalance = Math.max(0, parseFloat(d.user.minedSolBalance) || 0);
                                 lastMiningTickMs = Date.now();
