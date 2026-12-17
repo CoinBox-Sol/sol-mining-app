@@ -1575,10 +1575,10 @@ app.post('/api/admin/set-fields', async (req, res) => {
 app.post('/api/admin/broadcast', upload.single('photo'), async (req, res) => {
     try {
         console.log('=== BROADCAST STARTED ===');
-        const { message, photoUrl } = req.body;
+        const { message, photoUrl } = req.body || {};
         const photoFile = req.file;
 
-        if (!message) {
+        if (!message || !String(message).trim()) {
             return res.status(400).json({ success: false, error: 'Broadcast message is required' });
         }
 
@@ -1588,78 +1588,105 @@ app.post('/api/admin/broadcast', upload.single('photo'), async (req, res) => {
             return res.status(500).json({ success: false, error: 'Telegram Bot Token not configured on server' });
         }
 
-        const users = await User.find({}, 'telegramId');
-        console.log(`Total users found in database: ${users.length}`);
+        const users = await User.find({ isBlocked: { $ne: true } }, 'telegramId').lean();
 
         if (!users || users.length === 0) {
-            return res.json({ success: false, error: 'No users found in database to broadcast' });
+            return res.json({ success: false, error: 'No users found to broadcast' });
         }
 
-        let successCount = 0;
-        let failCount = 0;
-
-        for (const user of users) {
-            try {
-                let response;
-                if (photoFile) {
-                    const formData = new FormData();
-                    formData.append('chat_id', user.telegramId);
-                    formData.append('caption', message);
-                    formData.append('parse_mode', 'HTML');
-
-                    const blob = new Blob([photoFile.buffer], { type: photoFile.mimetype });
-                    formData.append('photo', blob, photoFile.originalname || 'broadcast.jpg');
-
-                    response = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
-                        method: 'POST',
-                        body: formData
-                    });
-                } else if (photoUrl && photoUrl.trim() !== '') {
-                    response = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            chat_id: user.telegramId,
-                            photo: photoUrl,
-                            caption: message,
-                            parse_mode: 'HTML'
-                        })
-                    });
-                } else {
-                    response = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            chat_id: user.telegramId,
-                            text: message,
-                            parse_mode: 'HTML'
-                        })
-                    });
-                }
-
-                const result = await response.json();
-                if (result.ok) {
-                    successCount++;
-                } else {
-                    console.error(`Failed for user ${user.telegramId}:`, result);
-                    failCount++;
-                }
-            } catch (err) {
-                console.error(`Exception for user ${user.telegramId}:`, err.message);
-                failCount++;
+        const photoPayload = photoFile
+            ? {
+                buffer: Buffer.from(photoFile.buffer),
+                mimetype: photoFile.mimetype || 'image/jpeg',
+                originalname: photoFile.originalname || 'broadcast.jpg'
             }
-        }
-
-        console.log(`=== BROADCAST FINISHED === Sent: ${successCount}, Failed: ${failCount}`);
+            : null;
+        const cleanPhotoUrl = photoUrl && String(photoUrl).trim() !== '' ? String(photoUrl).trim() : '';
+        const textMessage = String(message);
 
         res.json({
             success: true,
-            message: `Broadcast completed! Sent: ${successCount}, Failed: ${failCount}`
+            message: 'Broadcast started in background.'
         });
 
+        (async () => {
+            let successCount = 0;
+            let failCount = 0;
+            const batchSize = 20;
+            const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+            for (let i = 0; i < users.length; i += batchSize) {
+                const batch = users.slice(i, i + batchSize);
+
+                for (const user of batch) {
+                    try {
+                        let response;
+                        if (photoPayload) {
+                            const formData = new FormData();
+                            formData.append('chat_id', String(user.telegramId));
+                            formData.append('caption', textMessage);
+                            formData.append('parse_mode', 'HTML');
+
+                            const blob = new Blob([photoPayload.buffer], { type: photoPayload.mimetype });
+                            formData.append('photo', blob, photoPayload.originalname);
+
+                            response = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
+                                method: 'POST',
+                                body: formData
+                            });
+                        } else if (cleanPhotoUrl) {
+                            response = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    chat_id: String(user.telegramId),
+                                    photo: cleanPhotoUrl,
+                                    caption: textMessage,
+                                    parse_mode: 'HTML'
+                                })
+                            });
+                        } else {
+                            response = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    chat_id: String(user.telegramId),
+                                    text: textMessage,
+                                    parse_mode: 'HTML'
+                                })
+                            });
+                        }
+
+                        const result = await response.json();
+                        if (result && result.ok) {
+                            successCount++;
+                        } else {
+                            failCount++;
+                            if (result && result.error_code === 429 && result.parameters?.retry_after) {
+                                await sleep((Number(result.parameters.retry_after) + 1) * 1000);
+                            }
+                            console.error(`Failed for user ${user.telegramId}:`, result);
+                        }
+                    } catch (err) {
+                        failCount++;
+                        console.error(`Exception for user ${user.telegramId}:`, err.message);
+                    }
+                }
+
+                if (i + batchSize < users.length) {
+                    await sleep(300);
+                }
+            }
+
+            console.log(`=== BROADCAST FINISHED === Sent: ${successCount}, Failed: ${failCount}`);
+        })().catch(err => {
+            console.error('Background Broadcast Fatal Error:', err.message);
+        });
     } catch (err) {
         console.error('Broadcast Route Error:', err);
-        res.status(500).json({ success: false, error: err.message });
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, error: err.message });
+        }
     }
 });
 
