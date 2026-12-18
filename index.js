@@ -58,6 +58,7 @@ const userSchema = new mongoose.Schema({
     username: { type: String, default: '' },
     firstName: { type: String, default: '' },
     sponsor: { type: String, default: 'None' },
+    sponsorLocked: { type: Boolean, default: false },
     isBlocked: { type: Boolean, default: false },
 
     minedSolBalance: { type: Number, default: 0.0000 },
@@ -906,12 +907,25 @@ app.post('/api/user/sync', async (req, res) => {
             isNewUser = true;
             const cleanU = username ? String(username).replace(/^@+/, '').trim() : '';
             const defaultProfileName = profileName || (cleanU ? `@${cleanU}` : (firstName || `User_${tgIdStr.slice(-4)}`));
+            let initialSponsor = 'None';
+            let initialLock = false;
+
+            if (refCode && refCode !== tgIdStr) {
+                const sponsorUser = await findUserByIdentifier(refCode);
+                if (sponsorUser && String(sponsorUser.telegramId).trim() !== tgIdStr) {
+                    initialSponsor = formatSponsorForUser(sponsorUser);
+                    initialLock = true;
+                    sponsorAssignedNow = true;
+                }
+            }
+
             user = new User({
                 telegramId: tgIdStr,
                 username: cleanU,
                 firstName: firstName || '',
                 profileName: defaultProfileName,
-                sponsor: 'None',
+                sponsor: initialSponsor,
+                sponsorLocked: initialLock,
                 activePlanTier: 'NONE',
                 userDepositAmount: 0.00,
                 miningSpeedPerSec: 0.0000,
@@ -919,14 +933,6 @@ app.post('/api/user/sync', async (req, res) => {
                 promoTopupCount: 0,
                 lastMiningTickAt: Date.now()
             });
-
-            if (refCode && refCode !== tgIdStr) {
-                const sponsorUser = await findUserByIdentifier(refCode);
-                if (sponsorUser && String(sponsorUser.telegramId).trim() !== tgIdStr) {
-                    user.sponsor = formatSponsorForUser(sponsorUser);
-                    sponsorAssignedNow = true;
-                }
-            }
         } else {
             if (user.isBlocked) {
                 return res.status(403).json({ success: false, error: 'User is blocked by admin' });
@@ -935,10 +941,12 @@ app.post('/api/user/sync', async (req, res) => {
             const currentSpClean = cleanSponsorRaw(user.sponsor);
             if (currentSpClean !== 'None') {
                 user.sponsor = cleanSponsorDisplay(currentSpClean);
-            } else if (refCode && refCode !== tgIdStr) {
+                if (!user.sponsorLocked) user.sponsorLocked = true;
+            } else if (!user.sponsorLocked && refCode && refCode !== tgIdStr) {
                 const sponsorUser = await findUserByIdentifier(refCode);
                 if (sponsorUser && String(sponsorUser.telegramId).trim() !== tgIdStr) {
                     user.sponsor = formatSponsorForUser(sponsorUser);
+                    user.sponsorLocked = true;
                     sponsorAssignedNow = true;
                 }
             }
@@ -1377,18 +1385,26 @@ app.post('/api/admin/sponsor', async (req, res) => {
             }
         }
 
+        const wasLocked = Boolean(user.sponsorLocked);
         user.sponsor = nextSponsor;
-        user.lastUpdated = Date.now();
+        user.sponsorLocked = true;
+        user.lastUpdated = new Date();
         await user.save();
 
-        if (oldSponsor && oldSponsor !== 'None') {
+        if (oldSponsor && oldSponsor !== 'None' && oldSponsor !== nextSponsor) {
             await recalculateSponsorByRef(oldSponsor);
         }
         if (nextSponsor && nextSponsor !== 'None') {
             await recalculateSponsorByRef(nextSponsor);
         }
 
-        res.json({ success: true, message: 'Sponsor updated successfully', sponsor: cleanSponsorRaw(user.sponsor) });
+        res.json({
+            success: true,
+            message: 'Sponsor updated and locked successfully',
+            sponsor: cleanSponsorRaw(user.sponsor),
+            sponsorLocked: user.sponsorLocked,
+            wasLocked
+        });
     } catch (err) {
         console.error('Admin Sponsor Error:', err);
         res.status(500).json({ success: false, error: err.message });
@@ -2098,12 +2114,25 @@ async function handleBotStart(msg) {
 
     if (!user) {
         isNewUser = true;
+        let initialSponsor = 'None';
+        let initialLock = false;
+
+        if (refCode && refCode.toLowerCase() !== 'none' && refCode.toLowerCase() !== tgIdStr.toLowerCase()) {
+            const sponsorUser = await findUserByIdentifier(refCode);
+            if (sponsorUser && String(sponsorUser.telegramId).trim() !== tgIdStr) {
+                initialSponsor = formatSponsorForUser(sponsorUser);
+                initialLock = true;
+                sponsorAssignedNow = true;
+            }
+        }
+
         user = new User({
             telegramId: tgIdStr,
             username: cleanU,
             firstName,
             profileName: cleanU ? `@${cleanU}` : (firstName || `User_${tgIdStr.slice(-4)}`),
-            sponsor: 'None'
+            sponsor: initialSponsor,
+            sponsorLocked: initialLock
         });
     } else if (user.isBlocked) {
         await tgApi('sendMessage', {
@@ -2119,10 +2148,12 @@ async function handleBotStart(msg) {
     const currentSpClean = cleanSponsorRaw(user.sponsor);
     if (currentSpClean !== 'None') {
         user.sponsor = cleanSponsorDisplay(currentSpClean);
-    } else if (refCode && refCode.toLowerCase() !== 'none' && refCode !== tgIdStr) {
+        if (!user.sponsorLocked) user.sponsorLocked = true;
+    } else if (!user.sponsorLocked && refCode && refCode.toLowerCase() !== 'none' && refCode.toLowerCase() !== tgIdStr.toLowerCase()) {
         const sponsorUser = await findUserByIdentifier(refCode);
         if (sponsorUser && String(sponsorUser.telegramId).trim() !== tgIdStr) {
             user.sponsor = formatSponsorForUser(sponsorUser);
+            user.sponsorLocked = true;
             sponsorAssignedNow = true;
         }
     }
