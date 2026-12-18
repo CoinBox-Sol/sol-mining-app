@@ -7,6 +7,15 @@ const bs58 = require('bs58');
 const { Connection, Keypair, PublicKey, Transaction, SystemProgram, sendAndConfirmTransaction } = require('@solana/web3.js');
 
 const app = express();
+app.set('etag', false);
+
+app.get('/', (req, res, next) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+  next();
+});
+
 app.use(express.json());
 app.use(cors());
 
@@ -2219,6 +2228,16 @@ setInterval(async () => {
         console.error('Daily Royalty Interval Error:', err.message);
     }
 }, 60 * 60 * 1000);
+
+app.use((err, req, res, next) => {
+  if (err && (err.type === 'request.aborted' || err.message === 'request aborted')) {
+    if (!res.headersSent) {
+      return res.status(400).json({ success: false, error: 'Request aborted by client' });
+    }
+    return;
+  }
+  next(err);
+});
 
 app.listen(PORT, () => {
     console.log('Server is running on port ' + PORT);
