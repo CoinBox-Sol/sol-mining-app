@@ -3153,7 +3153,7 @@
                     <div class="bg-slate-900/90 p-2.5 rounded-xl border border-slate-800 flex justify-between items-center gap-2">
                         <div class="min-w-0">
                             <span class="text-sky-400 font-bold block truncate">${d.txHash ? (d.txHash.slice(0, 14) + '...' + d.txHash.slice(-6)) : 'Deposit'}</span>
-                            <span class="text-[10px] text-gray-400">${d.date || '-'}</span>
+                            <span class="text-[10px] text-gray-400">${d.dateTime || d.date || '-'}</span>
                         </div>
                         <div class="text-right shrink-0">
                             <span class="text-solGreen font-bold block">${d.amount || 'Verified'}</span>
@@ -3179,7 +3179,7 @@
                         <div class="bg-slate-900/90 p-2.5 rounded-xl border border-slate-800 flex justify-between items-center gap-2">
                             <div class="min-w-0">
                                 <span class="text-white font-bold block">${parseFloat(w.amount || 0).toFixed(4)} SOL <span class="text-[10px] text-gray-400 font-normal">(Net: ${parseFloat(w.netAmount || 0).toFixed(4)})</span></span>
-                                <span class="text-[10px] text-gray-400 block">${w.date || '-'} • ${w.address ? (w.address.slice(0, 8) + '...' + w.address.slice(-4)) : ''}</span>
+                                <span class="text-[10px] text-gray-400 block">${w.dateTime || w.date || '-'} • ${w.address ? (w.address.slice(0, 8) + '...' + w.address.slice(-4)) : ''}</span>
                             </div>
                             <div class="text-right shrink-0">
                                 <span class="text-[9px] font-bold px-1.5 py-0.5 rounded ${badgeClass}">${w.status || 'Pending'}</span>
