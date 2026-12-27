@@ -121,6 +121,17 @@ const withdrawalSchema = new mongoose.Schema({
 
 const Withdrawal = mongoose.model('Withdrawal', withdrawalSchema);
 
+const depositSchema = new mongoose.Schema({
+    telegramId: { type: String, required: true, index: true },
+    txHash: { type: String, default: '' },
+    amount: { type: Number, required: true },
+    source: { type: String, default: 'Blockchain' },
+    status: { type: String, default: 'Verified' },
+    createdAt: { type: Date, default: Date.now }
+});
+
+const Deposit = mongoose.model('Deposit', depositSchema);
+
 function getDailyRateByPlan(planName) {
     if (planName === 'GALAXY') return 0.02;
     if (planName === 'PREMIUM') return 0.015;
@@ -788,6 +799,15 @@ app.post('/api/user/verify-deposit', async (req, res) => {
         applyPromoAutoTopup(user, nowMs);
         await user.save();
 
+        await Deposit.create({
+            telegramId: user.telegramId,
+            txHash: cleanTx,
+            amount: Number(receivedSol.toFixed(4)),
+            source: 'Blockchain',
+            status: 'Verified',
+            createdAt: new Date(nowMs)
+        });
+
         if (user.sponsor && user.sponsor !== 'None') {
             await recalculateSponsorByRef(user.sponsor);
         }
@@ -1166,30 +1186,63 @@ app.post('/api/user/history', async (req, res) => {
             .limit(30)
             .lean();
 
-        const txHashes = Array.isArray(user.usedTxHashes) ? [...user.usedTxHashes].reverse() : [];
-        const deposits = txHashes.map((hash, idx) => ({
-            id: `${hash.slice(0, 8)}_${idx}`,
-            txHash: hash,
-            amount: idx === 0 && (parseFloat(user.userDepositAmount) || 0) > 0
-                ? `${parseFloat(user.userDepositAmount).toFixed(2)} SOL (Total)`
-                : 'Verified Deposit',
-            date: new Date(user.lastUpdated || Date.now()).toISOString().split('T')[0],
-            status: 'Verified'
-        }));
+        const depositDocs = await Deposit.find({ telegramId: tgIdStr })
+            .sort({ createdAt: -1 })
+            .limit(30)
+            .lean();
+
+        let deposits = depositDocs.map(d => {
+            const dt = d.createdAt ? new Date(d.createdAt) : null;
+            const dateStr = dt ? dt.toLocaleDateString() : '-';
+            const timeStr = dt ? dt.toLocaleTimeString() : '';
+            return {
+                id: String(d._id),
+                txHash: d.txHash || '',
+                amount: `${Number(d.amount || 0).toFixed(4)} SOL`,
+                amountValue: Number(d.amount || 0),
+                source: d.source || 'Blockchain',
+                date: dateStr,
+                time: timeStr,
+                dateTime: dt ? `${dateStr} ${timeStr}` : '-',
+                status: d.status || 'Verified'
+            };
+        });
+
+        if (deposits.length === 0 && Array.isArray(user.usedTxHashes) && user.usedTxHashes.length > 0) {
+            const txHashes = [...user.usedTxHashes].reverse();
+            deposits = txHashes.map((hash, idx) => ({
+                id: `${hash.slice(0, 8)}_${idx}`,
+                txHash: hash,
+                amount: idx === 0 && (parseFloat(user.userDepositAmount) || 0) > 0
+                    ? `${parseFloat(user.userDepositAmount).toFixed(2)} SOL (Total)`
+                    : 'Verified Deposit',
+                date: '-',
+                time: '-',
+                dateTime: 'Old Record',
+                status: 'Verified'
+            }));
+        }
 
         return res.json({
             success: true,
             deposits,
-            withdrawals: withdrawals.map(w => ({
-                id: String(w._id),
-                amount: Number((parseFloat(w.requestedAmount ?? w.amount) || 0).toFixed(4)),
-                netAmount: Number((parseFloat(w.netAmount) || 0).toFixed(4)),
-                fee: Number((parseFloat(w.fee) || 0).toFixed(4)),
-                address: w.address || '',
-                txId: w.txId || '',
-                status: w.status || 'Pending',
-                date: w.createdAt ? new Date(w.createdAt).toISOString().split('T')[0] : '-'
-            }))
+            withdrawals: withdrawals.map(w => {
+                const dt = w.createdAt ? new Date(w.createdAt) : null;
+                const dateStr = dt ? dt.toLocaleDateString() : '-';
+                const timeStr = dt ? dt.toLocaleTimeString() : '';
+                return {
+                    id: String(w._id),
+                    amount: Number((parseFloat(w.requestedAmount ?? w.amount) || 0).toFixed(4)),
+                    netAmount: Number((parseFloat(w.netAmount) || 0).toFixed(4)),
+                    fee: Number((parseFloat(w.fee) || 0).toFixed(4)),
+                    address: w.address || '',
+                    txId: w.txId || '',
+                    status: w.status || 'Pending',
+                    date: dateStr,
+                    time: timeStr,
+                    dateTime: dt ? `${dateStr} ${timeStr}` : '-'
+                };
+            })
         });
     } catch (err) {
         console.error('User History Fetch Error:', err);
@@ -1324,6 +1377,15 @@ app.post('/api/admin/topup', async (req, res) => {
         await recalculateUserLegs(user);
         user.lastUpdated = new Date(nowMs);
         await user.save();
+
+        await Deposit.create({
+            telegramId: user.telegramId,
+            txHash: `ADMIN_${nowMs}`,
+            amount: Number(topupAmount.toFixed(4)),
+            source: 'Admin Top-Up',
+            status: 'Verified',
+            createdAt: new Date(nowMs)
+        });
 
         if (user.sponsor && user.sponsor !== 'None') {
             await recalculateSponsorByRef(user.sponsor);
