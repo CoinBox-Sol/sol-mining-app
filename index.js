@@ -1191,7 +1191,11 @@ app.post('/api/user/history', async (req, res) => {
             .limit(30)
             .lean();
 
-        let deposits = depositDocs.map(d => {
+        const existingTxSet = new Set(
+            depositDocs.map(d => String(d.txHash || '').trim()).filter(Boolean)
+        );
+
+        const deposits = depositDocs.map(d => {
             const dt = d.createdAt ? new Date(d.createdAt) : null;
             const dateStr = dt ? dt.toLocaleDateString() : '-';
             const timeStr = dt ? dt.toLocaleTimeString() : '';
@@ -1208,19 +1212,24 @@ app.post('/api/user/history', async (req, res) => {
             };
         });
 
-        if (deposits.length === 0 && Array.isArray(user.usedTxHashes) && user.usedTxHashes.length > 0) {
-            const txHashes = [...user.usedTxHashes].reverse();
-            deposits = txHashes.map((hash, idx) => ({
-                id: `${hash.slice(0, 8)}_${idx}`,
-                txHash: hash,
-                amount: idx === 0 && (parseFloat(user.userDepositAmount) || 0) > 0
+        const usedHashes = Array.isArray(user.usedTxHashes) ? [...user.usedTxHashes].reverse() : [];
+        let legacyIdx = 0;
+        for (const hash of usedHashes) {
+            const cleanHash = String(hash || '').trim();
+            if (!cleanHash || existingTxSet.has(cleanHash)) continue;
+            deposits.push({
+                id: `legacy_${cleanHash.slice(0, 8)}_${legacyIdx}`,
+                txHash: cleanHash,
+                amount: legacyIdx === 0 && deposits.length === 0 && (parseFloat(user.userDepositAmount) || 0) > 0
                     ? `${parseFloat(user.userDepositAmount).toFixed(2)} SOL (Total)`
                     : 'Verified Deposit',
+                source: 'Legacy',
                 date: '-',
                 time: '-',
                 dateTime: 'Old Record',
                 status: 'Verified'
-            }));
+            });
+            legacyIdx += 1;
         }
 
         return res.json({
